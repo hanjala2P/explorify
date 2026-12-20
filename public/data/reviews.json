@@ -1,0 +1,32 @@
+[
+  {
+    "id": "rev-1",
+    "name": "Nusrat Jahan",
+    "location": "Dhaka, Bangladesh",
+    "stay": "Deluxe King Suite",
+    "rating": 5,
+    "date": "Nov 2026",
+    "comment": "Room was spotless, check-in took less than two minutes, and the view from the balcony was unforgettable. Definitely booking again through Explorify.",
+    "avatar": "https://api.dicebear.com/9.x/initials/svg?seed=NJ"
+  },
+  {
+    "id": "rev-2",
+    "name": "Rafiqul Islam",
+    "location": "Chattogram, Bangladesh",
+    "stay": "Social Hostel Pod",
+    "rating": 5,
+    "date": "Oct 2026",
+    "comment": "Super clean pods with strong Wi-Fi and great common lounge vibes. The Pay Later option made planning my solo trip completely stress-free.",
+    "avatar": "https://api.dicebear.com/9.x/initials/svg?seed=RI"
+  },
+  {
+    "id": "rev-3",
+    "name": "Farhana Karim",
+    "location": "Sylhet, Bangladesh",
+    "stay": "Boutique Garden Loft",
+    "rating": 4,
+    "date": "Oct 2026",
+    "comment": "Loved how easy it was to add our pet during booking! The staff arranged a cozy setup before we arrived. Warm hospitality all around.",
+    "avatar": "https://api.dicebear.com/9.x/initials/svg?seed=FK"
+  }
+]

@@ -1,0 +1,179 @@
+[
+  {
+    "id": "deluxe-king-suite",
+    "title": "Deluxe King Room",
+    "location": "Cox’s Bazar & Sylhet",
+    "type": "Hotel Suite",
+    "featured": true,
+    "price": 120,
+    "guests": 2,
+    "rating": 4.9,
+    "reviewsCount": 148,
+    "beds": "1 King Bed",
+    "size": "420 sq ft",
+    "checkIn": "2:00 PM",
+    "checkOut": "12:00 PM",
+    "description": "Designed for relaxed escapes and comfort-first stays, featuring a plush king bed, warm ambient lighting, private seating corner, and crisp morning views.",
+    "image": "https://images.unsplash.com/photo-1611892440504-42a792e24d32?auto=format&fit=crop&w=1200&q=80",
+    "amenities": [
+      "High-Speed Wi-Fi",
+      "Complimentary Breakfast",
+      "Air Conditioning",
+      "Smart TV & Lounge Area",
+      "Daily Housekeeping",
+      "24/7 Front Desk"
+    ],
+    "highlights": [
+      "Instant booking confirmation & digital check-in pass",
+      "Flexible date rescheduling up to 24 hours prior",
+      "Quiet floor placement with work-friendly desk"
+    ]
+  },
+  {
+    "id": "social-pod-dorm",
+    "title": "Social Pod Hostel Dorm",
+    "location": "Dhaka & Bandarban",
+    "type": "Hostel Stay",
+    "featured": true,
+    "price": 28,
+    "guests": 1,
+    "rating": 4.8,
+    "reviewsCount": 214,
+    "beds": "Private Pod Bed",
+    "size": "Shared Lounge + Pod",
+    "checkIn": "1:00 PM",
+    "checkOut": "11:00 AM",
+    "description": "Built for solo explorers, digital nomads, and community-minded travelers. Enjoy privacy curtains, reading light, power outlet, and a lively common space.",
+    "image": "https://images.unsplash.com/photo-1555854877-bab0e564b8d5?auto=format&fit=crop&w=1200&q=80",
+    "amenities": [
+      "Fiber Wi-Fi",
+      "Personal Keycard Locker",
+      "Privacy Curtain & Reading Lamp",
+      "Shared Social Lounge",
+      "Morning Coffee & Tea",
+      "Luggage Storage"
+    ],
+    "highlights": [
+      "Budget-friendly nightly rate with social events",
+      "Secure individual locker for gear & electronics",
+      "Easy access to transit hubs and local spots"
+    ]
+  },
+  {
+    "id": "panoramic-family-loft",
+    "title": "Panoramic Family Loft",
+    "location": "Sreemangal & Hill View",
+    "type": "Boutique Stay",
+    "featured": true,
+    "price": 165,
+    "guests": 4,
+    "rating": 4.9,
+    "reviewsCount": 96,
+    "beds": "2 Queen Beds",
+    "size": "640 sq ft",
+    "checkIn": "2:00 PM",
+    "checkOut": "12:00 PM",
+    "description": "Spacious loft layout tailored for families and small groups seeking scenic views, generous living space, and calm hillside or boutique hospitality.",
+    "image": "https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=1200&q=80",
+    "amenities": [
+      "Panoramic View",
+      "Breakfast Included",
+      "Family Seating Zone",
+      "High-Speed Wi-Fi",
+      "Mini Fridge & Kettle",
+      "Free On-Site Parking"
+    ],
+    "highlights": [
+      "Ideal layout for up to 4 guests without crowding",
+      "Curated local dining & trail recommendations",
+      "Peaceful setting with modern hotel standards"
+    ]
+  },
+  {
+    "id": "backpacker-bunk-4bed",
+    "title": "4-Bed Traveler Bunk Room",
+    "location": "City & Hostel Hubs",
+    "type": "Hostel Stay",
+    "featured": false,
+    "price": 22,
+    "guests": 1,
+    "rating": 4.7,
+    "reviewsCount": 132,
+    "beds": "Bunk Bed",
+    "size": "Shared Dorm Room",
+    "checkIn": "1:00 PM",
+    "checkOut": "11:00 AM",
+    "description": "Practical, clean bunk room designed for backpackers and short city stops with dedicated storage and friendly common areas.",
+    "image": "https://images.unsplash.com/photo-1520277739336-7bf67edfa768?auto=format&fit=crop&w=1200&q=80",
+    "amenities": [
+      "Free Wi-Fi",
+      "24/7 Front Desk",
+      "Shared Kitchen",
+      "Reading Light",
+      "Security Locker"
+    ],
+    "highlights": [
+      "Great value for solo short stays",
+      "Central city connectivity",
+      "Welcoming social lounge"
+    ]
+  },
+  {
+    "id": "coastal-executive-suite",
+    "title": "Coastal Executive Suite",
+    "location": "Beachfront Escapes",
+    "type": "Hotel Suite",
+    "featured": false,
+    "price": 145,
+    "guests": 3,
+    "rating": 4.8,
+    "reviewsCount": 84,
+    "beds": "1 King + 1 Sofa Bed",
+    "size": "510 sq ft",
+    "checkIn": "2:00 PM",
+    "checkOut": "12:00 PM",
+    "description": "Coastal suite with private balcony breeze, comfortable living space, and curated morning dining.",
+    "image": "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1200&q=80",
+    "amenities": [
+      "Balcony",
+      "Breakfast Included",
+      "Airport Pickup",
+      "High-Speed Wi-Fi",
+      "Air Conditioning"
+    ],
+    "highlights": [
+      "Private balcony overlooking coastal surroundings",
+      "Spacious seating for work or rest",
+      "Fast check-in support"
+    ]
+  },
+  {
+    "id": "tea-garden-villa-room",
+    "title": "Tea Garden Boutique Room",
+    "location": "Hill & Tea Valleys",
+    "type": "Boutique Stay",
+    "featured": false,
+    "price": 95,
+    "guests": 2,
+    "rating": 4.9,
+    "reviewsCount": 77,
+    "beds": "1 Queen Bed",
+    "size": "380 sq ft",
+    "checkIn": "2:00 PM",
+    "checkOut": "12:00 PM",
+    "description": "Calm boutique room surrounded by lush greenery, ideal for weekend resets and quiet mornings.",
+    "image": "https://images.unsplash.com/photo-1578683010236-d716f9a3f461?auto=format&fit=crop&w=1200&q=80",
+    "amenities": [
+      "Garden Patio",
+      "Morning Tea",
+      "Free Wi-Fi",
+      "Queen Bed",
+      "Quiet Courtyard"
+    ],
+    "highlights": [
+      "Peaceful valley atmosphere",
+      "Complimentary morning tea service",
+      "Couples & solo retreat friendly"
+    ]
+  }
+]

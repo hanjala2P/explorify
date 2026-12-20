@@ -1,0 +1,16 @@
+[
+  {
+    "id": "BK-10482",
+    "roomId": "deluxe-king-suite",
+    "roomTitle": "Deluxe King Room",
+    "location": "Cox’s Bazar & Sylhet",
+    "checkIn": "2026-12-22",
+    "checkOut": "2026-12-25",
+    "guests": "2 Guests",
+    "nights": 3,
+    "totalAmount": 360,
+    "status": "Confirmed",
+    "guestName": "Guest Traveler",
+    "guestEmail": "guest@explorify.stay"
+  }
+]

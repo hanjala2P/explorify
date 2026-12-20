@@ -1,0 +1,615 @@
+import React, { useState } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
+import { motion, MotionConfig } from 'framer-motion';
+import {
+  Search,
+  Calendar,
+  Users,
+  MapPin,
+  Wifi,
+  Coffee,
+  ShieldCheck,
+  Sparkles,
+  ArrowRight,
+  Star,
+  CreditCard,
+  Banknote,
+  PawPrint,
+  Check,
+  Send,
+} from 'lucide-react';
+import { useFeaturedStays, useDestinations, usePerks } from '../../hooks/useStays';
+import WishlistButton from '../../Components/Common/WishlistButton';
+import GuestReviews from './GuestReviews';
+import AboutUs from '../../Components/Common/AboutUs';
+import FaqSection from '../../Components/Common/FaqSection';
+import ContactUs from '../../Components/Common/ContactUs';
+
+const iconMap = {
+  Wifi,
+  Coffee,
+  ShieldCheck,
+  Sparkles,
+};
+
+const heroSlides = [
+  {
+    id: 'suite',
+    badge: 'Boutique Suites & Escapes',
+    title: 'Find a place that feels like your kind of escape.',
+    subtitle:
+      'Book comfortable hotel suites or budget-friendly hostel beds with clear dates, half payment or pay-later cash options, and smooth check-ins.',
+    image:
+      'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1600&q=80',
+    tag: 'Private Suites • Family & Pet Ready',
+    presetGuests: '2 Guests',
+  },
+  {
+    id: 'hostel',
+    badge: 'Social Hostel Pods & Lounges',
+    title: 'Meet fellow travelers without giving up comfort.',
+    subtitle:
+      'Clean pods, high-speed workspace corners, and flexible billing via Stripe, bKash, Nagad, or hand cash at check-in.',
+    image:
+      'https://images.unsplash.com/photo-1555854877-bab0e564b8d5?auto=format&fit=crop&w=1600&q=80',
+    tag: 'Solo & Backpacker Friendly',
+    presetGuests: '1 Guest',
+  },
+  {
+    id: 'getaway',
+    badge: 'Weekend Getaways & Retreats',
+    title: 'Slow mornings, scenic views, zero booking friction.',
+    subtitle:
+      'Filter by city, bring children or pets effortlessly, and manage every reservation from your personal profile.',
+    image:
+      'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1600&q=80',
+    tag: 'Flexible Dates • Free 24h Cancellation',
+    presetGuests: '3 Guests',
+  },
+];
+
+const bookingSteps = [
+  {
+    step: '01',
+    title: 'Customize dates, guests & pets',
+    desc: 'Pick check-in/out dates and specify adults, children, or pets so room readiness and pet fees stay transparent.',
+    icon: PawPrint,
+  },
+  {
+    step: '02',
+    title: 'Pay your way—online or at location',
+    desc: 'Pay in full or 50% advance via Stripe, bKash, or Nagad—or choose Pay Later to pay in hand cash on arrival.',
+    icon: CreditCard,
+  },
+  {
+    step: '03',
+    title: 'Track & manage in one click',
+    desc: 'Inspect full booking receipts in My Bookings, update your traveler profile, or cancel cleanly if plans shift.',
+    icon: Banknote,
+  },
+];
+
+const Home = () => {
+  const navigate = useNavigate();
+  const [activeSlideIndex, setActiveSlideIndex] = useState(0);
+  const [destination, setDestination] = useState('');
+  const [checkIn, setCheckIn] = useState('');
+  const [checkOut, setCheckOut] = useState('');
+  const [guests, setGuests] = useState('2 Guests');
+  const [newsletterEmail, setNewsletterEmail] = useState('');
+  const [subscribed, setSubscribed] = useState(false);
+
+  const activeSlide = heroSlides[activeSlideIndex];
+
+  const {
+    data: featuredStays = [],
+    isLoading: staysLoading,
+    isError: staysError,
+  } = useFeaturedStays();
+
+  const {
+    data: destinations = [],
+    isLoading: destLoading,
+  } = useDestinations();
+
+  const { data: perks = [] } = usePerks();
+
+  const handleSearch = (e) => {
+    e.preventDefault();
+    const params = new URLSearchParams();
+    if (destination.trim()) params.set('location', destination.trim());
+    if (checkIn) params.set('checkIn', checkIn);
+    if (checkOut) params.set('checkOut', checkOut);
+    if (guests) params.set('guests', guests);
+
+    navigate(`/rooms${params.toString() ? `?${params.toString()}` : ''}`);
+  };
+
+  const handleSelectSlide = (idx) => {
+    setActiveSlideIndex(idx);
+    setGuests(heroSlides[idx].presetGuests);
+  };
+
+  const handleNewsletterSubmit = (e) => {
+    e.preventDefault();
+    if (!newsletterEmail.trim()) return;
+    setSubscribed(true);
+    setNewsletterEmail('');
+  };
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="bg-base-100 text-base-content">
+        {/* Animated Motion Hero & Search Bar */}
+        <section className="relative overflow-hidden border-b border-base-300/60 bg-slate-950 text-white">
+          {/* Ken Burns Motion Background Image */}
+          <motion.img
+            key={activeSlide.id}
+            src={activeSlide.image}
+            alt={activeSlide.title}
+            initial={{ scale: 1.04, opacity: 0.25 }}
+            animate={{ scale: [1.04, 1.12, 1.06], opacity: 0.42 }}
+            transition={{
+              scale: { duration: 16, repeat: Infinity, repeatType: 'mirror', ease: 'easeInOut' },
+              opacity: { duration: 0.6 },
+            }}
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+          />
+
+          {/* Ambient Glow Orbs */}
+          <motion.div
+            animate={{ x: [0, 25, 0], y: [0, -15, 0] }}
+            transition={{ duration: 10, repeat: Infinity, ease: 'easeInOut' }}
+            className="pointer-events-none absolute -left-24 top-10 h-72 w-72 rounded-full bg-primary/25 blur-3xl"
+          />
+          <motion.div
+            animate={{ x: [0, -20, 0], y: [0, 20, 0] }}
+            transition={{ duration: 12, repeat: Infinity, ease: 'easeInOut' }}
+            className="pointer-events-none absolute -right-20 bottom-10 h-80 w-80 rounded-full bg-amber-400/15 blur-3xl"
+          />
+
+          <div className="relative mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
+            <div className="grid grid-cols-1 items-end gap-8 lg:grid-cols-12">
+              <motion.div
+                key={`copy-${activeSlide.id}`}
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.35, ease: 'easeOut' }}
+                className="space-y-4 lg:col-span-8"
+              >
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-500/15 px-3.5 py-1 text-xs font-semibold text-amber-300">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {activeSlide.badge}
+                </span>
+
+                <h1 className="text-3xl font-bold tracking-tight sm:text-5xl">
+                  {activeSlide.title}
+                </h1>
+
+                <p className="max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base">
+                  {activeSlide.subtitle}
+                </p>
+
+                {/* Motion Scene Switcher Pills */}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {heroSlides.map((slide, idx) => (
+                    <button
+                      key={slide.id}
+                      type="button"
+                      onClick={() => handleSelectSlide(idx)}
+                      className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                        idx === activeSlideIndex
+                          ? 'border-primary bg-primary text-primary-content shadow-sm'
+                          : 'border-white/20 bg-white/10 text-slate-200 hover:border-white/40 hover:bg-white/15'
+                      }`}
+                    >
+                      {slide.id === 'suite'
+                        ? 'Boutique Suites'
+                        : slide.id === 'hostel'
+                          ? 'Hostel Pods'
+                          : 'Scenic Getaways'}
+                    </button>
+                  ))}
+                </div>
+              </motion.div>
+
+              {/* Floating Live Highlight Card */}
+              <motion.div
+                initial={{ opacity: 0, x: 16 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ duration: 0.4, delay: 0.1 }}
+                className="hidden rounded-2xl border border-white/15 bg-slate-900/75 p-4 backdrop-blur-md lg:block lg:col-span-4"
+              >
+                <div className="flex items-center justify-between text-xs text-slate-300">
+                  <span className="font-semibold text-amber-300">{activeSlide.tag}</span>
+                  <span className="inline-flex items-center gap-1 font-semibold text-white">
+                    <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                    4.8
+                  </span>
+                </div>
+                <p className="mt-2 text-sm font-medium text-white">
+                  Stripe, bKash, Nagad & Hand Cash ready
+                </p>
+                <p className="mt-1 text-xs text-slate-300/85">
+                  Pay 50% advance or settle at the front desk upon check-in.
+                </p>
+              </motion.div>
+            </div>
+
+            {/* Search Form Card */}
+            <motion.form
+              onSubmit={handleSearch}
+              initial={{ opacity: 0, y: 22 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.45, delay: 0.12, ease: 'easeOut' }}
+              className="mt-8 grid grid-cols-1 gap-3 rounded-2xl border border-base-300/40 bg-base-100 p-3 text-base-content shadow-xl transition hover:shadow-2xl sm:grid-cols-2 lg:grid-cols-12 lg:items-end lg:p-4"
+            >
+              <div className="lg:col-span-4">
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-base-content/70">
+                  <MapPin className="h-3.5 w-3.5 text-primary" />
+                  Destination or Stay
+                </label>
+                <input
+                  type="text"
+                  value={destination}
+                  onChange={(e) => setDestination(e.target.value)}
+                  placeholder="Where are you heading?"
+                  className="input input-bordered w-full bg-base-100 text-sm transition focus:border-primary"
+                />
+              </div>
+
+              <div className="lg:col-span-2">
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-base-content/70">
+                  <Calendar className="h-3.5 w-3.5 text-primary" />
+                  Check-in
+                </label>
+                <input
+                  type="date"
+                  value={checkIn}
+                  onChange={(e) => setCheckIn(e.target.value)}
+                  className="input input-bordered w-full bg-base-100 text-sm transition focus:border-primary"
+                />
+              </div>
+
+              <div className="lg:col-span-2">
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-base-content/70">
+                  <Calendar className="h-3.5 w-3.5 text-primary" />
+                  Check-out
+                </label>
+                <input
+                  type="date"
+                  value={checkOut}
+                  onChange={(e) => setCheckOut(e.target.value)}
+                  className="input input-bordered w-full bg-base-100 text-sm transition focus:border-primary"
+                />
+              </div>
+
+              <div className="lg:col-span-2">
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-base-content/70">
+                  <Users className="h-3.5 w-3.5 text-primary" />
+                  Guests
+                </label>
+                <select
+                  value={guests}
+                  onChange={(e) => setGuests(e.target.value)}
+                  className="select select-bordered w-full bg-base-100 text-sm transition focus:border-primary"
+                >
+                  <option value="1 Guest">1 Guest</option>
+                  <option value="2 Guests">2 Guests</option>
+                  <option value="3 Guests">3 Guests</option>
+                  <option value="4+ Guests">4+ Guests</option>
+                </select>
+              </div>
+
+              <div className="sm:col-span-2 lg:col-span-2">
+                <motion.button
+                  type="submit"
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.98 }}
+                  className="btn btn-primary flex w-full items-center justify-center gap-2 text-sm font-semibold shadow-sm"
+                >
+                  <Search className="h-4 w-4" />
+                  Search Stays
+                </motion.button>
+              </div>
+            </motion.form>
+          </div>
+        </section>
+
+        {/* Featured Stays (from stays.json) */}
+        <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
+          <div className="mb-8 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+                Handpicked Rooms & Dorms
+              </p>
+              <h2 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
+                Stays worth traveling for
+              </h2>
+            </div>
+
+            <Link
+              to="/rooms"
+              className="group inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline"
+            >
+              View all rooms
+              <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" />
+            </Link>
+          </div>
+
+          {staysLoading ? (
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+              {[1, 2, 3].map((n) => (
+                <div
+                  key={n}
+                  className="h-80 animate-pulse rounded-2xl border border-base-300 bg-base-200/70"
+                />
+              ))}
+            </div>
+          ) : staysError ? (
+            <div className="rounded-2xl border border-error/30 bg-error/10 p-6 text-sm text-error">
+              Unable to load featured stays right now. Please check your data source.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+              {featuredStays.map((stay, index) => (
+                <motion.article
+                  key={stay.id}
+                  initial={{ opacity: 0, y: 18 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  whileHover={{ y: -6 }}
+                  viewport={{ once: true, amount: 'some' }}
+                  transition={{ duration: 0.28, delay: index * 0.06 }}
+                  className="group overflow-hidden rounded-2xl border border-base-300 bg-base-200/50 shadow-sm transition duration-300 hover:border-primary/50 hover:shadow-xl"
+                >
+                  <div className="relative h-52 overflow-hidden">
+                    <Link to={`/rooms/${stay.id}`} className="block h-full w-full">
+                      <img
+                        src={stay.image}
+                        alt={stay.title}
+                        className="h-full w-full object-cover transition duration-500 ease-out group-hover:scale-110"
+                      />
+                    </Link>
+                    <span className="badge badge-neutral absolute left-3 top-3 text-xs font-medium shadow-xs">
+                      {stay.type}
+                    </span>
+                    <WishlistButton stay={stay} className="absolute right-3 top-3 z-10" />
+                  </div>
+
+                  <div className="space-y-3 p-5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <Link
+                          to={`/rooms/${stay.id}`}
+                          className="text-lg font-semibold transition-colors group-hover:text-primary"
+                        >
+                          {stay.title}
+                        </Link>
+                        <p className="text-xs text-base-content/70">{stay.location}</p>
+                      </div>
+                      <span className="inline-flex items-center gap-1 rounded-md border border-base-300/70 bg-base-100 px-2 py-1 text-xs font-semibold">
+                        <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                        {stay.rating}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between border-t border-base-300/70 pt-3">
+                      <div>
+                        <span className="text-lg font-bold text-primary">${stay.price}</span>
+                        <span className="text-xs text-base-content/65"> / night</span>
+                      </div>
+                      <Link
+                        to={`/rooms/${stay.id}`}
+                        className="btn btn-sm btn-outline border-base-300 transition hover:btn-primary"
+                      >
+                        Explore
+                      </Link>
+                    </div>
+                  </div>
+                </motion.article>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Explore Destinations (from destinations.json) */}
+        <section className="border-y border-base-300/60 bg-base-200/60 py-14">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="mb-8">
+              <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+                Destinations
+              </p>
+              <h2 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
+                Explore popular getaways
+              </h2>
+            </div>
+
+            {destLoading ? (
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                {[1, 2, 3, 4].map((n) => (
+                  <div
+                    key={n}
+                    className="h-56 animate-pulse rounded-2xl border border-base-300 bg-base-300/50"
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                {destinations.map((place, index) => (
+                  <motion.div
+                    key={place.id || place.name}
+                    initial={{ opacity: 0, y: 16 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    whileHover={{ y: -5 }}
+                    viewport={{ once: true, amount: 'some' }}
+                    transition={{ duration: 0.28, delay: index * 0.05 }}
+                  >
+                    <Link
+                      to={`/rooms?location=${encodeURIComponent(place.name)}`}
+                      className="group relative block h-56 overflow-hidden rounded-2xl border border-base-300 bg-slate-900 shadow-sm transition duration-300 hover:border-primary/60 hover:shadow-xl"
+                    >
+                      <img
+                        src={place.image}
+                        alt={place.name}
+                        className="h-full w-full object-cover opacity-80 transition duration-500 ease-out group-hover:scale-110 group-hover:opacity-90"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/25 to-transparent transition duration-300 group-hover:from-slate-950/95" />
+                      <div className="absolute bottom-4 left-4 right-4 text-white transition-transform duration-300 group-hover:translate-x-1">
+                        <h3 className="text-base font-semibold">{place.name}</h3>
+                        <p className="text-xs text-slate-300">{place.stays}</p>
+                      </div>
+                    </Link>
+                  </motion.div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Stay Essentials / Perks (from perks.json) */}
+        <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+            {perks.map((perk, index) => {
+              const Icon = iconMap[perk.icon] || ShieldCheck;
+              return (
+                <motion.div
+                  key={perk.id || perk.title}
+                  initial={{ opacity: 0, y: 16 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  whileHover={{ y: -4 }}
+                  viewport={{ once: true, amount: 'some' }}
+                  transition={{ duration: 0.25, delay: index * 0.06 }}
+                  className="group rounded-2xl border border-base-300 bg-base-200/40 p-6 transition duration-300 hover:border-primary/45 hover:bg-base-200/75 hover:shadow-md"
+                >
+                  <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-primary/15 text-primary transition duration-300 group-hover:scale-110 group-hover:bg-primary group-hover:text-primary-content">
+                    <Icon className="h-5 w-5" />
+                  </div>
+                  <h3 className="text-base font-semibold transition-colors group-hover:text-primary">
+                    {perk.title}
+                  </h3>
+                  <p className="mt-1.5 text-sm text-base-content/70">{perk.desc}</p>
+                </motion.div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* How Booking & Flexible Payment Works */}
+        <section className="border-y border-base-300/60 bg-base-200/45 py-14">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="mb-10 max-w-xl">
+              <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+                Simple & Flexible
+              </p>
+              <h2 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
+                How booking with Explorify works
+              </h2>
+              <p className="mt-1.5 text-sm text-base-content/70">
+                Built around real travel habits—bring family or pets and pay the way that suits you best.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+              {bookingSteps.map((item, index) => {
+                const Icon = item.icon;
+                return (
+                  <motion.div
+                    key={item.step}
+                    initial={{ opacity: 0, y: 16 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    whileHover={{ y: -5 }}
+                    viewport={{ once: true, amount: 'some' }}
+                    transition={{ duration: 0.28, delay: index * 0.08 }}
+                    className="group rounded-2xl border border-base-300 bg-base-100 p-6 shadow-xs transition duration-300 hover:border-primary/50 hover:shadow-lg"
+                  >
+                    <div className="mb-4 flex items-center justify-between">
+                      <span className="rounded-lg bg-primary/10 px-2.5 py-1 font-mono text-xs font-bold text-primary">
+                        STEP {item.step}
+                      </span>
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-base-200 text-primary transition duration-300 group-hover:bg-primary group-hover:text-primary-content">
+                        <Icon className="h-5 w-5" />
+                      </div>
+                    </div>
+                    <h3 className="text-base font-semibold">{item.title}</h3>
+                    <p className="mt-2 text-sm leading-relaxed text-base-content/70">
+                      {item.desc}
+                    </p>
+                  </motion.div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* About Us */}
+        <AboutUs />
+
+        {/* Auto-scrolling Guest Reviews */}
+        <section>
+          <GuestReviews />
+        </section>
+
+        {/* Seasonal Deals & Stay Alerts Strip */}
+        <section className="mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 'some' }}
+            transition={{ duration: 0.35 }}
+            className="flex flex-col justify-between gap-6 rounded-3xl border border-base-300 bg-base-200/70 p-6 sm:p-8 lg:flex-row lg:items-center"
+          >
+            <div className="max-w-xl space-y-1.5">
+              <span className="text-xs font-semibold uppercase tracking-wider text-primary">
+                Member Drops
+              </span>
+              <h2 className="text-xl font-bold tracking-tight sm:text-2xl">
+                Get early alerts on weekend pods & suite discounts
+              </h2>
+              <p className="text-sm text-base-content/70">
+                No spam—only occasional seasonal offers and new property openings.
+              </p>
+            </div>
+
+            {subscribed ? (
+              <div className="inline-flex items-center gap-2 rounded-xl border border-success/30 bg-success/10 px-4 py-3 text-sm font-semibold text-success">
+                <Check className="h-4 w-4" />
+                You&apos;re on the list for upcoming stay perks!
+              </div>
+            ) : (
+              <form
+                onSubmit={handleNewsletterSubmit}
+                className="flex w-full flex-col gap-2.5 sm:flex-row lg:w-auto"
+              >
+                <input
+                  type="email"
+                  required
+                  value={newsletterEmail}
+                  onChange={(e) => setNewsletterEmail(e.target.value)}
+                  placeholder="Enter your email"
+                  className="input input-bordered w-full bg-base-100 text-sm sm:w-64"
+                />
+                <motion.button
+                  type="submit"
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.98 }}
+                  className="btn btn-primary gap-1.5 font-semibold"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  Notify Me
+                </motion.button>
+              </form>
+            )}
+          </motion.div>
+        </section>
+
+        {/* FAQ */}
+        <FaqSection />
+
+        {/* Contact Us */}
+        <ContactUs />
+      </div>
+    </MotionConfig>
+  );
+};
+
+export default Home;

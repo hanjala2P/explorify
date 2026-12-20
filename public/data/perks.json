@@ -1,0 +1,20 @@
+[
+  {
+    "id": "wifi-workspace",
+    "icon": "Wifi",
+    "title": "High-Speed Wi-Fi & Workspaces",
+    "desc": "Reliable connectivity for remote travelers, students, and business guests."
+  },
+  {
+    "id": "morning-brew",
+    "icon": "Coffee",
+    "title": "Complimentary Morning Brew",
+    "desc": "Fresh breakfast and lounge access across selected hotel and hostel stays."
+  },
+  {
+    "id": "instant-pass",
+    "icon": "ShieldCheck",
+    "title": "Instant Confirmation & Digital Pass",
+    "desc": "Transparent pricing, clear policies, and quick booking confirmation."
+  }
+]
