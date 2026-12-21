@@ -1,7 +1,9 @@
 import axios from 'axios';
 
 const axiosInstance = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api/v1',
+  baseURL:
+    import.meta.env.VITE_API_BASE_URL ||
+    'https://hotel-backend-lemon-nine.vercel.app/api/v1',
   withCredentials: true,
 });
 
@@ -25,6 +27,16 @@ axiosInstance.interceptors.request.use(
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+
+    if (config.data instanceof FormData) {
+      delete config.headers['Content-Type'];
+      delete config.headers['content-type'];
+      if (config.headers.common) {
+        delete config.headers.common['Content-Type'];
+        delete config.headers.common['content-type'];
+      }
+    }
+
     return config;
   },
   (error) => Promise.reject(error)
@@ -37,7 +49,12 @@ axiosInstance.interceptors.response.use(
     const statusCode = error.response?.status;
     const isRefreshEndpoint = originalRequest?.url?.includes('/auth/refresh-token');
 
-    if (statusCode === 401 && originalRequest && !originalRequest._retry && !isRefreshEndpoint) {
+    if (
+      statusCode === 401 &&
+      originalRequest &&
+      !originalRequest._retry &&
+      !isRefreshEndpoint
+    ) {
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
           failedQueue.push({ resolve, reject });

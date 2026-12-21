@@ -1,57 +1,101 @@
 import React, { useEffect, useState } from 'react';
 import { X, Save, BedDouble } from 'lucide-react';
 
-const STAY_TYPES = ['Hotel Suite', 'Hostel Stay', 'Boutique Stay'];
-const HOUSEKEEPING_STATES = ['Clean', 'Cleaning Needed', 'Maintenance'];
+const ROOM_STATUSES = ['AVAILABLE', 'OCCUPIED', 'RESERVED', 'CLEANING', 'MAINTENANCE'];
+const HOUSEKEEPING_STATUSES = ['CLEANING', 'MAINTENANCE', 'AVAILABLE'];
 
-const RoomEditModal = ({ room, isOpen, onClose, onSave, canEditFullDetails = true }) => {
+const getEntityId = (item) => item?.id ?? item?._id ?? '';
+
+const RoomEditModal = ({
+  room,
+  categories = [],
+  isOpen,
+  onClose,
+  onSave,
+  canEditFullDetails = true,
+}) => {
   const [form, setForm] = useState({
+    roomNumber: '',
     title: '',
-    type: 'Hotel Suite',
-    location: '',
+    categoryId: '',
     price: '',
-    guests: '2',
+    floor: '0',
     beds: '',
-    image: '',
-    available: true,
-    housekeepingStatus: 'Clean',
+    size: '',
+    imageUrl: '',
+    amenitiesText: '',
+    status: 'AVAILABLE',
+    isActive: true,
   });
 
   useEffect(() => {
     if (!room) return;
+    const firstImage = Array.isArray(room.images)
+      ? room.images[0] || ''
+      : room.image || '';
+    const amenitiesList = Array.isArray(room.amenities)
+      ? room.amenities.join(', ')
+      : '';
+    const effectivePrice =
+      room.price ?? room.pricePerNight ?? room.category?.basePrice ?? '';
+
     setForm({
+      roomNumber: room.roomNumber || '',
       title: room.title || '',
-      type: room.type || 'Hotel Suite',
-      location: room.location || '',
-      price: room.price ?? '',
-      guests: room.guests ?? 2,
+      categoryId: room.categoryId || getEntityId(room.category) || '',
+      price: effectivePrice !== '' ? String(effectivePrice) : '',
+      floor: room.floor ?? 0,
       beds: room.beds || '',
-      image: room.image || '',
-      available: room.available !== false,
-      housekeepingStatus: room.housekeepingStatus || 'Clean',
+      size: room.size || '',
+      imageUrl: firstImage,
+      amenitiesText: amenitiesList,
+      status: String(room.status || 'AVAILABLE').toUpperCase(),
+      isActive: room.isActive !== false && room.available !== false,
     });
   }, [room]);
 
   if (!isOpen || !room) return null;
 
+  const roomId = getEntityId(room);
+  const statusOptions = canEditFullDetails ? ROOM_STATUSES : HOUSEKEEPING_STATUSES;
+
   const handleSubmit = (e) => {
     e.preventDefault();
-    onSave(room.id, {
-      ...room,
-      ...(canEditFullDetails
-        ? {
-            title: form.title.trim() || room.title,
-            type: form.type,
-            location: form.location.trim() || room.location,
-            price: Math.max(0, Number(form.price) || 0),
-            guests: Math.max(1, Number(form.guests) || 1),
-            beds: form.beds.trim() || room.beds,
-            image: form.image.trim() || room.image,
-            available: Boolean(form.available),
-          }
-        : {}),
-      housekeepingStatus: form.housekeepingStatus,
-    });
+
+    const amenities = form.amenitiesText
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
+
+    const trimmedUrl = form.imageUrl.trim();
+    const existingImages = Array.isArray(room.images) ? room.images : [];
+    const nextImages = trimmedUrl
+      ? Array.from(new Set([trimmedUrl, ...existingImages]))
+      : existingImages;
+
+    const parsedPrice = Number(form.price);
+
+    const payload = canEditFullDetails
+      ? {
+          roomNumber: form.roomNumber.trim() || room.roomNumber,
+          title: form.title.trim() || undefined,
+          ...(form.categoryId ? { categoryId: form.categoryId } : {}),
+          ...(Number.isFinite(parsedPrice) && parsedPrice > 0 ? { price: parsedPrice } : {}),
+          floor: Math.max(0, Number(form.floor) || 0),
+          beds: form.beds.trim() || undefined,
+          size: form.size.trim() || undefined,
+          amenities,
+          images: nextImages,
+          status: form.status,
+          isActive: Boolean(form.isActive),
+        }
+      : {
+          status: HOUSEKEEPING_STATUSES.includes(form.status)
+            ? form.status
+            : 'CLEANING',
+        };
+
+    onSave?.(roomId, payload);
   };
 
   return (
@@ -66,7 +110,9 @@ const RoomEditModal = ({ room, isOpen, onClose, onSave, canEditFullDetails = tru
               <h2 className="text-lg font-bold">
                 {canEditFullDetails ? 'Edit Room' : 'Update Housekeeping Status'}
               </h2>
-              <p className="text-xs text-base-content/65">Room ID: {room.id}</p>
+              <p className="text-xs text-base-content/65">
+                Room #{room.roomNumber || roomId}
+              </p>
             </div>
           </div>
           <button
@@ -85,71 +131,76 @@ const RoomEditModal = ({ room, isOpen, onClose, onSave, canEditFullDetails = tru
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-base-content/75">
+                    Room Number
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={form.roomNumber}
+                    onChange={(e) => setForm((p) => ({ ...p, roomNumber: e.target.value }))}
+                    className="input input-bordered input-sm w-full"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-base-content/75">
                     Room Title
                   </label>
                   <input
                     type="text"
-                    required
                     value={form.title}
                     onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
+                    placeholder="e.g. Deluxe King Room"
                     className="input input-bordered input-sm w-full"
                   />
                 </div>
 
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-base-content/75">
-                    Stay Type
-                  </label>
-                  <select
-                    value={form.type}
-                    onChange={(e) => setForm((p) => ({ ...p, type: e.target.value }))}
-                    className="select select-bordered select-sm w-full"
-                  >
-                    {STAY_TYPES.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                {categories.length > 0 && (
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-base-content/75">
+                      Category
+                    </label>
+                    <select
+                      value={form.categoryId}
+                      onChange={(e) => setForm((p) => ({ ...p, categoryId: e.target.value }))}
+                      className="select select-bordered select-sm w-full"
+                    >
+                      {categories.map((cat) => {
+                        const id = getEntityId(cat);
+                        return (
+                          <option key={id} value={id}>
+                            {cat.name || cat.title || id}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                )}
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-base-content/75">
-                    Location
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={form.location}
-                    onChange={(e) => setForm((p) => ({ ...p, location: e.target.value }))}
-                    className="input input-bordered input-sm w-full"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-base-content/75">
-                    Nightly Price (USD)
+                    Price / Night ($)
                   </label>
                   <input
                     type="number"
                     min={1}
-                    required
+                    step="0.01"
                     value={form.price}
                     onChange={(e) => setForm((p) => ({ ...p, price: e.target.value }))}
+                    placeholder="Fallback: category basePrice"
                     className="input input-bordered input-sm w-full"
                   />
                 </div>
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-base-content/75">
-                    Max Guests
+                    Floor
                   </label>
                   <input
                     type="number"
-                    min={1}
-                    max={20}
-                    value={form.guests}
-                    onChange={(e) => setForm((p) => ({ ...p, guests: e.target.value }))}
+                    min={0}
+                    value={form.floor}
+                    onChange={(e) => setForm((p) => ({ ...p, floor: e.target.value }))}
                     className="input input-bordered input-sm w-full"
                   />
                 </div>
@@ -166,16 +217,41 @@ const RoomEditModal = ({ room, isOpen, onClose, onSave, canEditFullDetails = tru
                     className="input input-bordered input-sm w-full"
                   />
                 </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-base-content/75">
+                    Room Size
+                  </label>
+                  <input
+                    type="text"
+                    value={form.size}
+                    onChange={(e) => setForm((p) => ({ ...p, size: e.target.value }))}
+                    placeholder="e.g. 420 sq ft"
+                    className="input input-bordered input-sm w-full"
+                  />
+                </div>
               </div>
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-base-content/75">
-                  Image URL
+                  Primary Image URL
                 </label>
                 <input
                   type="url"
-                  value={form.image}
-                  onChange={(e) => setForm((p) => ({ ...p, image: e.target.value }))}
+                  value={form.imageUrl}
+                  onChange={(e) => setForm((p) => ({ ...p, imageUrl: e.target.value }))}
+                  className="input input-bordered input-sm w-full"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-base-content/75">
+                  Amenities (comma separated)
+                </label>
+                <input
+                  type="text"
+                  value={form.amenitiesText}
+                  onChange={(e) => setForm((p) => ({ ...p, amenitiesText: e.target.value }))}
                   className="input input-bordered input-sm w-full"
                 />
               </div>
@@ -183,29 +259,27 @@ const RoomEditModal = ({ room, isOpen, onClose, onSave, canEditFullDetails = tru
               <label className="flex cursor-pointer items-center gap-2.5 pt-1 text-sm font-medium">
                 <input
                   type="checkbox"
-                  checked={form.available}
-                  onChange={(e) => setForm((p) => ({ ...p, available: e.target.checked }))}
+                  checked={form.isActive}
+                  onChange={(e) => setForm((p) => ({ ...p, isActive: e.target.checked }))}
                   className="checkbox checkbox-primary checkbox-sm"
                 />
-                Available for guest bookings
+                Active in inventory
               </label>
             </>
           )}
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-base-content/75">
-              Housekeeping Status
+              Room Status
             </label>
             <select
-              value={form.housekeepingStatus}
-              onChange={(e) =>
-                setForm((p) => ({ ...p, housekeepingStatus: e.target.value }))
-              }
+              value={form.status}
+              onChange={(e) => setForm((p) => ({ ...p, status: e.target.value }))}
               className="select select-bordered select-sm w-full"
             >
-              {HOUSEKEEPING_STATES.map((state) => (
-                <option key={state} value={state}>
-                  {state}
+              {statusOptions.map((st) => (
+                <option key={st} value={st}>
+                  {st}
                 </option>
               ))}
             </select>

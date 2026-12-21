@@ -9,10 +9,95 @@ import {
   MapPin,
   RotateCcw,
 } from 'lucide-react';
-import { useStays } from '../../hooks/useStays';
+import { useStays } from '../../hooks/useRooms';
 import WishlistButton from '../../Components/Common/WishlistButton';
 
-const stayTypes = ['All', 'Hotel Suite', 'Hostel Stay', 'Boutique Stay'];
+const STAY_TYPE_OPTIONS = [
+  { label: 'All', values: [] },
+  { label: 'Hotel Suite', values: ['hotel suite', 'hotel'] },
+  { label: 'Hostel Stay', values: ['hostel stay', 'hostel'] },
+  { label: 'Boutique Stay', values: ['boutique stay', 'boutique'] },
+];
+
+const FALLBACK_IMAGE =
+  'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=800&q=80';
+
+const getRoomId = (room) => room?.id ?? room?._id;
+
+const getRoomPrice = (room) => {
+  const candidates = [
+    room?.price,
+    room?.basePrice,
+    room?.pricePerNight,
+    room?.category?.basePrice,
+    room?.roomCategory?.basePrice,
+  ];
+  for (const val of candidates) {
+    const num = Number(val);
+    if (Number.isFinite(num) && num > 0) return num;
+  }
+  return 0;
+};
+
+const getRoomImage = (room) => {
+  const candidates = [
+    room?.image,
+    room?.imageUrl,
+    ...(Array.isArray(room?.images) ? room.images : []),
+    ...(Array.isArray(room?.category?.images) ? room.category.images : []),
+  ];
+  return candidates.find((src) => typeof src === 'string' && src.trim().length > 0) || FALLBACK_IMAGE;
+};
+
+const getRoomType = (room) =>
+  room?.type || room?.category?.name || room?.category || 'Hotel Suite';
+
+const getRoomLocation = (room) =>
+  room?.location ||
+  [room?.property?.city, room?.property?.country].filter(Boolean).join(', ') ||
+  room?.property?.name ||
+  room?.city ||
+  'Location not specified';
+
+const getRoomGuests = (room) =>
+  Number(room?.guests ?? room?.maxGuests ?? room?.category?.maxGuests ?? 2);
+
+const RoomCardSkeleton = () => (
+  <div className="flex flex-col justify-between overflow-hidden rounded-2xl border border-base-300 bg-base-200/45 shadow-sm">
+    <div>
+      <div className="relative h-48 w-full animate-pulse bg-base-300/70">
+        <div className="absolute left-3 top-3 h-5 w-20 rounded-full bg-base-100/70" />
+        <div className="absolute right-3 top-3 h-8 w-8 rounded-full bg-base-100/70" />
+      </div>
+
+      <div className="space-y-3 p-5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex-1 space-y-2">
+            <div className="h-5 w-3/4 animate-pulse rounded bg-base-300/80" />
+            <div className="h-3.5 w-1/2 animate-pulse rounded bg-base-300/60" />
+          </div>
+          <div className="h-6 w-12 animate-pulse rounded-md bg-base-300/70" />
+        </div>
+
+        <div className="flex items-center gap-4 pt-1">
+          <div className="h-3.5 w-20 animate-pulse rounded bg-base-300/60" />
+          <div className="h-3.5 w-20 animate-pulse rounded bg-base-300/60" />
+        </div>
+
+        <div className="flex gap-1.5 pt-1">
+          <div className="h-5 w-14 animate-pulse rounded-md bg-base-300/60" />
+          <div className="h-5 w-16 animate-pulse rounded-md bg-base-300/60" />
+          <div className="h-5 w-12 animate-pulse rounded-md bg-base-300/60" />
+        </div>
+      </div>
+    </div>
+
+    <div className="flex items-center justify-between border-t border-base-300/70 px-5 py-3.5">
+      <div className="h-6 w-24 animate-pulse rounded bg-base-300/75" />
+      <div className="h-8 w-24 animate-pulse rounded-lg bg-base-300/75" />
+    </div>
+  </div>
+);
 
 const Rooms = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -22,13 +107,36 @@ const Rooms = () => {
 
   const [query, setQuery] = useState(initialLocation);
   const [selectedType, setSelectedType] = useState('All');
-  const [maxPrice, setMaxPrice] = useState(200);
+  const [maxPrice, setMaxPrice] = useState(500);
   const [sortBy, setSortBy] = useState('featured');
+  const [wishlistToast, setWishlistToast] = useState('');
+
+  const maxAvailablePrice = useMemo(() => {
+    const prices = roomsData
+      .map(getRoomPrice)
+      .filter((p) => Number.isFinite(p) && p > 0);
+    if (prices.length === 0) return 500;
+    return Math.max(200, Math.ceil(Math.max(...prices) / 50) * 50);
+  }, [roomsData]);
+
+  useEffect(() => {
+    setMaxPrice((prev) =>
+      prev < maxAvailablePrice && prev === 500
+        ? maxAvailablePrice
+        : Math.min(prev, maxAvailablePrice)
+    );
+  }, [maxAvailablePrice]);
 
   useEffect(() => {
     const urlLocation = searchParams.get('location') || '';
     setQuery(urlLocation);
   }, [searchParams]);
+
+  useEffect(() => {
+    if (!wishlistToast) return;
+    const timer = setTimeout(() => setWishlistToast(''), 2000);
+    return () => clearTimeout(timer);
+  }, [wishlistToast]);
 
   const handleQueryChange = (value) => {
     setQuery(value);
@@ -43,27 +151,39 @@ const Rooms = () => {
 
   const filteredRooms = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const activeOption = STAY_TYPE_OPTIONS.find((opt) => opt.label === selectedType);
 
     const list = roomsData.filter((room) => {
-      const matchesType = selectedType === 'All' || room.type === selectedType;
-      const matchesPrice = Number(room.price) <= Number(maxPrice);
+      const rawType = String(getRoomType(room)).toLowerCase();
+      const matchesType =
+        selectedType === 'All' ||
+        activeOption?.values.some((v) => rawType === v || rawType.includes(v));
+
+      const price = getRoomPrice(room);
+      const matchesPrice = !Number.isFinite(price) || price <= Number(maxPrice);
+
+      const loc = getRoomLocation(room).toLowerCase();
       const matchesQuery =
         !q ||
         room.title?.toLowerCase().includes(q) ||
-        room.location?.toLowerCase().includes(q) ||
-        room.type?.toLowerCase().includes(q);
+        loc.includes(q) ||
+        rawType.includes(q);
 
       return matchesType && matchesPrice && matchesQuery;
     });
 
     if (sortBy === 'price-asc') {
-      return [...list].sort((a, b) => a.price - b.price);
+      return [...list].sort((a, b) => getRoomPrice(a) - getRoomPrice(b));
     }
     if (sortBy === 'price-desc') {
-      return [...list].sort((a, b) => b.price - a.price);
+      return [...list].sort((a, b) => getRoomPrice(b) - getRoomPrice(a));
     }
     if (sortBy === 'rating') {
-      return [...list].sort((a, b) => b.rating - a.rating);
+      return [...list].sort(
+        (a, b) =>
+          Number(b.rating ?? b.averageRating ?? 0) -
+          Number(a.rating ?? a.averageRating ?? 0)
+      );
     }
     return list;
   }, [roomsData, query, selectedType, maxPrice, sortBy]);
@@ -71,7 +191,7 @@ const Rooms = () => {
   const handleReset = () => {
     setQuery('');
     setSelectedType('All');
-    setMaxPrice(200);
+    setMaxPrice(maxAvailablePrice);
     setSortBy('featured');
     setSearchParams({});
   };
@@ -79,7 +199,14 @@ const Rooms = () => {
   return (
     <MotionConfig reducedMotion="user">
       <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-        {/* Header */}
+        {wishlistToast && (
+          <div className="toast toast-top toast-end z-50">
+            <div className="alert alert-info py-2 px-4 text-xs font-semibold shadow-md">
+              <span>{wishlistToast}</span>
+            </div>
+          </div>
+        )}
+
         <div className="mb-8 flex flex-col justify-between gap-4 md:flex-row md:items-end">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-primary">
@@ -108,7 +235,6 @@ const Rooms = () => {
           </div>
         </div>
 
-        {/* Filter Bar */}
         <div className="mb-8 rounded-2xl border border-base-300 bg-base-200/60 p-4 sm:p-5">
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-center">
             <div className="relative lg:col-span-4">
@@ -127,18 +253,18 @@ const Rooms = () => {
                 <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
                 Type:
               </span>
-              {stayTypes.map((type) => (
+              {STAY_TYPE_OPTIONS.map((opt) => (
                 <button
-                  key={type}
+                  key={opt.label}
                   type="button"
-                  onClick={() => setSelectedType(type)}
+                  onClick={() => setSelectedType(opt.label)}
                   className={`btn btn-xs sm:btn-sm rounded-lg ${
-                    selectedType === type
+                    selectedType === opt.label
                       ? 'btn-primary'
                       : 'btn-ghost border border-base-300 bg-base-100'
                   }`}
                 >
-                  {type}
+                  {opt.label}
                 </button>
               ))}
             </div>
@@ -152,8 +278,8 @@ const Rooms = () => {
                 <input
                   type="range"
                   min={20}
-                  max={200}
-                  step={5}
+                  max={maxAvailablePrice}
+                  step={10}
                   value={maxPrice}
                   onChange={(e) => setMaxPrice(Number(e.target.value))}
                   className="range range-primary range-xs w-full"
@@ -172,19 +298,15 @@ const Rooms = () => {
           </div>
         </div>
 
-        {/* Loading / Error / Results */}
         {isLoading ? (
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
             {[1, 2, 3, 4, 5, 6].map((n) => (
-              <div
-                key={n}
-                className="h-88 animate-pulse rounded-2xl border border-base-300 bg-base-200/70"
-              />
+              <RoomCardSkeleton key={n} />
             ))}
           </div>
         ) : isError ? (
           <div className="rounded-2xl border border-error/30 bg-error/10 p-6 text-sm text-error">
-            Unable to load rooms data. Please verify <code>public/data/stays.json</code> or your API connection.
+            Unable to load rooms data. Please verify your API connection or rooms endpoint.
           </div>
         ) : (
           <>
@@ -212,88 +334,112 @@ const Rooms = () => {
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-                {filteredRooms.map((room, index) => (
-                  <motion.article
-                    key={room.id}
-                    initial={{ opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.25, delay: index * 0.04 }}
-                    className="flex flex-col justify-between overflow-hidden rounded-2xl border border-base-300 bg-base-200/45 shadow-sm transition hover:shadow-md"
-                  >
-                    <div>
-                      <div className="relative h-48 overflow-hidden">
-                        <Link to={`/rooms/${room.id}`} className="block h-full w-full">
-                          <img
-                            src={room.image}
-                            alt={room.title}
-                            className="h-full w-full object-cover transition duration-300 hover:scale-105"
-                          />
-                        </Link>
-                        <span className="badge badge-neutral absolute left-3 top-3 text-xs">
-                          {room.type}
-                        </span>
-                        <WishlistButton stay={room} className="absolute right-3 top-3 z-10" />
-                      </div>
+                {filteredRooms.map((room, index) => {
+                  const roomId = getRoomId(room) ?? index;
+                  const roomPrice = getRoomPrice(room);
+                  const roomType = getRoomType(room);
+                  const roomLocation = getRoomLocation(room);
+                  const roomGuests = getRoomGuests(room);
 
-                      <div className="space-y-3 p-5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <Link
-                              to={`/rooms/${room.id}`}
-                              className="text-lg font-semibold hover:text-primary"
-                            >
-                              {room.title}
-                            </Link>
-                            <p className="mt-0.5 flex items-center gap-1 text-xs text-base-content/70">
-                              <MapPin className="h-3.5 w-3.5 text-primary" />
-                              {room.location}
-                            </p>
+                  return (
+                    <motion.article
+                      key={roomId}
+                      initial={{ opacity: 0, y: 12 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.25, delay: index * 0.04 }}
+                      className="flex flex-col justify-between overflow-hidden rounded-2xl border border-base-300 bg-base-200/45 shadow-sm transition hover:shadow-md"
+                    >
+                      <div>
+                        <div className="relative h-48 overflow-hidden">
+                          <Link to={`/rooms/${roomId}`} className="block h-full w-full">
+                            <img
+                              src={getRoomImage(room)}
+                              alt={room.title}
+                              className="h-full w-full object-cover transition duration-300 hover:scale-105"
+                            />
+                          </Link>
+                          <span className="badge badge-neutral absolute left-3 top-3 text-xs">
+                            {roomType}
+                          </span>
+                          <div
+                            title="Add to wishlist"
+                            aria-label="Add to wishlist"
+                            onClick={() => setWishlistToast('Add to wishlist')}
+                            className="absolute right-3 top-3 z-10"
+                          >
+                            <WishlistButton
+                              stay={{
+                                ...room,
+                                id: roomId,
+                                price: roomPrice,
+                                location: roomLocation,
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-3 p-5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <Link
+                                to={`/rooms/${roomId}`}
+                                className="text-lg font-semibold hover:text-primary"
+                              >
+                                {room.title}
+                              </Link>
+                              <p className="mt-0.5 flex items-center gap-1 text-xs text-base-content/70">
+                                <MapPin className="h-3.5 w-3.5 text-primary" />
+                                {roomLocation}
+                              </p>
+                            </div>
+
+                            <span className="inline-flex items-center gap-1 rounded-md bg-base-100 px-2 py-1 text-xs font-semibold">
+                              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                              {Number(room.rating ?? room.averageRating ?? 4.8).toFixed(1)}
+                            </span>
                           </div>
 
-                          <span className="inline-flex items-center gap-1 rounded-md bg-base-100 px-2 py-1 text-xs font-semibold">
-                            <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                            {room.rating}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-4 text-xs text-base-content/75">
-                          <span>{room.beds}</span>
-                          <span className="inline-flex items-center gap-1">
-                            <Users className="h-3.5 w-3.5 text-primary" />
-                            Up to {room.guests}
-                          </span>
-                        </div>
-
-                        <div className="flex flex-wrap gap-1.5 pt-1">
-                          {room.amenities?.slice(0, 3).map((item) => (
-                            <span
-                              key={item}
-                              className="rounded-md border border-base-300 bg-base-100 px-2 py-0.5 text-[11px] text-base-content/75"
-                            >
-                              {item}
+                          <div className="flex items-center gap-4 text-xs text-base-content/75">
+                            <span>{room.beds || '1 Queen Bed'}</span>
+                            <span className="inline-flex items-center gap-1">
+                              <Users className="h-3.5 w-3.5 text-primary" />
+                              Up to {roomGuests}
                             </span>
-                          ))}
+                          </div>
+
+                          {room.amenities?.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 pt-1">
+                              {room.amenities.slice(0, 3).map((item) => (
+                                <span
+                                  key={item}
+                                  className="rounded-md border border-base-300 bg-base-100 px-2 py-0.5 text-[11px] text-base-content/75"
+                                >
+                                  {item}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center justify-between border-t border-base-300/70 px-5 py-3.5">
-                      <div>
-                        <span className="text-lg font-bold text-primary">
-                          ${room.price}
-                        </span>
-                        <span className="text-xs text-base-content/65"> / night</span>
+                      <div className="flex items-center justify-between border-t border-base-300/70 px-5 py-3.5">
+                        <div>
+                          <span className="text-lg font-bold text-primary">
+                            ${roomPrice}
+                          </span>
+                          <span className="text-xs text-base-content/65"> / night</span>
+                        </div>
+
+                        <Link
+                          to={`/rooms/${roomId}`}
+                          className="btn btn-primary btn-sm"
+                        >
+                          View Details
+                        </Link>
                       </div>
-
-                      <Link
-                        to={`/rooms/${room.id}`}
-                        className="btn btn-primary btn-sm"
-                      >
-                        View Details
-                      </Link>
-                    </div>
-                  </motion.article>
-                ))}
+                    </motion.article>
+                  );
+                })}
               </div>
             )}
           </>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { motion, MotionConfig } from 'framer-motion';
 import {
@@ -14,7 +14,6 @@ import {
 import { useBookings, useCancelBooking } from '../../hooks/useBookings';
 import BookingDetailsModal from '../Booking/BookingDetailsModal';
 
-
 const MyBookings = () => {
   const location = useLocation();
   const showSuccess = Boolean(location.state?.bookingSuccess);
@@ -23,9 +22,39 @@ const MyBookings = () => {
   const { mutate: cancelBooking, isPending: isCancelling } = useCancelBooking();
 
   const [selectedBooking, setSelectedBooking] = useState(null);
+  const [cancellingId, setCancellingId] = useState(null);
+  const [toast, setToast] = useState(null); // { type: 'success' | 'error', message: string }
+
+  const showToast = (type, message) => {
+    setToast({ type, message });
+  };
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 3500);
+    return () => clearTimeout(timer);
+  }, [toast]);
 
   const handleCancel = (id) => {
-    cancelBooking(id);
+    setCancellingId(id);
+    cancelBooking(id, {
+      onSuccess: () => {
+        showToast('success', 'Booking cancelled successfully.');
+        setSelectedBooking((prev) =>
+          prev?.id === id ? { ...prev, status: 'Cancelled' } : prev
+        );
+      },
+      onError: (err) => {
+        const message =
+          err?.response?.data?.message ||
+          err?.message ||
+          'Failed to cancel booking. Please try again.';
+        showToast('error', message);
+      },
+      onSettled: () => {
+        setCancellingId(null);
+      },
+    });
   };
 
   return (
@@ -85,6 +114,8 @@ const MyBookings = () => {
           <div className="space-y-4">
             {bookings.map((booking, index) => {
               const isCancelled = booking.status === 'Cancelled';
+              const isThisCancelling = isCancelling && cancellingId === booking.id;
+
               return (
                 <motion.article
                   key={booking.id}
@@ -156,12 +187,12 @@ const MyBookings = () => {
                       {!isCancelled ? (
                         <button
                           type="button"
-                          disabled={isCancelling}
+                          disabled={isThisCancelling}
                           onClick={() => handleCancel(booking.id)}
                           className="btn btn-outline btn-error btn-xs sm:btn-sm gap-1"
                         >
                           <XCircle className="h-3.5 w-3.5" />
-                          Cancel
+                          {isThisCancelling ? 'Cancelling...' : 'Cancel'}
                         </button>
                       ) : (
                         <Link
@@ -184,8 +215,35 @@ const MyBookings = () => {
           booking={selectedBooking}
           onClose={() => setSelectedBooking(null)}
           onCancel={handleCancel}
-          isCancelling={isCancelling}
+          isCancelling={isCancelling && cancellingId === selectedBooking?.id}
         />
+
+        {/* Floating Toast */}
+        {toast && (
+          <div className="toast toast-top toast-end z-50 mt-16">
+            <div
+              role="alert"
+              className={`alert shadow-lg ${
+                toast.type === 'success' ? 'alert-success text-white' : 'alert-error text-white'
+              }`}
+            >
+              {toast.type === 'success' ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+              ) : (
+                <XCircle className="h-4 w-4 shrink-0" />
+              )}
+              <span className="text-sm font-medium">{toast.message}</span>
+              <button
+                type="button"
+                onClick={() => setToast(null)}
+                className="btn btn-ghost btn-xs text-white"
+                aria-label="Close toast"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </MotionConfig>
   );

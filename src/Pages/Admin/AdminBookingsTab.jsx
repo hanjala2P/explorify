@@ -4,17 +4,20 @@ import { Calendar, Search } from 'lucide-react';
 const STATUS_OPTIONS = ['Confirmed', 'Checked-In', 'Completed', 'Cancelled'];
 
 const badgeClass = (status) => {
-  switch (status) {
-    case 'Cancelled':
+  switch (String(status || '').toLowerCase()) {
+    case 'cancelled':
       return 'badge-error badge-outline';
-    case 'Completed':
+    case 'completed':
       return 'badge-neutral';
-    case 'Checked-In':
+    case 'checked-in':
+    case 'checked_in':
       return 'badge-info';
     default:
       return 'badge-success';
   }
 };
+
+const getBookingId = (booking) => booking?.id ?? booking?._id ?? '';
 
 const AdminBookingsTab = ({
   bookings = [],
@@ -27,10 +30,13 @@ const AdminBookingsTab = ({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return bookings.filter((b) => {
-      const matchesStatus = statusFilter === 'All' || b.status === statusFilter;
+      const status = b.status || 'Confirmed';
+      const matchesStatus =
+        statusFilter === 'All' || status.toLowerCase() === statusFilter.toLowerCase();
+      const id = String(getBookingId(b));
       const matchesQuery =
         !q ||
-        String(b.id).toLowerCase().includes(q) ||
+        id.toLowerCase().includes(q) ||
         b.roomTitle?.toLowerCase().includes(q) ||
         b.guestName?.toLowerCase().includes(q) ||
         b.guestEmail?.toLowerCase().includes(q);
@@ -84,46 +90,50 @@ const AdminBookingsTab = ({
               </tr>
             </thead>
             <tbody>
-              {filtered.map((b) => (
-                <tr key={b.id}>
-                  <td>
-                    <p className="font-semibold">{b.roomTitle || 'Explorify Stay'}</p>
-                    <p className="font-mono text-xs text-base-content/60">#{b.id}</p>
-                  </td>
-                  <td>
-                    <p className="font-medium">{b.guestName || 'Guest'}</p>
-                    <p className="text-xs text-base-content/60">{b.guestEmail || '-'}</p>
-                  </td>
-                  <td>
-                    <span className="inline-flex items-center gap-1 text-xs">
-                      <Calendar className="h-3.5 w-3.5 text-primary" />
-                      {b.checkIn || '-'} → {b.checkOut || '-'}
-                    </span>
-                  </td>
-                  <td className="font-bold text-primary">
-                    ${Number(b.totalAmount || 0).toFixed(2)}
-                  </td>
-                  <td>
-                    <span className={`badge badge-sm font-semibold ${badgeClass(b.status)}`}>
-                      {b.status || 'Confirmed'}
-                    </span>
-                  </td>
-                  <td className="text-right">
-                    <select
-                      disabled={!canUpdateStatus}
-                      value={b.status || 'Confirmed'}
-                      onChange={(e) => onStatusChange?.(b.id, e.target.value)}
-                      className="select select-bordered select-xs bg-base-100"
-                    >
-                      {STATUS_OPTIONS.map((st) => (
-                        <option key={st} value={st}>
-                          {st}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                </tr>
-              ))}
+              {filtered.map((b, index) => {
+                const bookingId = getBookingId(b) || index;
+                const currentStatus = b.status || 'Confirmed';
+                return (
+                  <tr key={bookingId}>
+                    <td>
+                      <p className="font-semibold">{b.roomTitle || 'Explorify Stay'}</p>
+                      <p className="font-mono text-xs text-base-content/60">#{bookingId}</p>
+                    </td>
+                    <td>
+                      <p className="font-medium">{b.guestName || 'Guest'}</p>
+                      <p className="text-xs text-base-content/60">{b.guestEmail || '-'}</p>
+                    </td>
+                    <td>
+                      <span className="inline-flex items-center gap-1 text-xs">
+                        <Calendar className="h-3.5 w-3.5 text-primary" />
+                        {b.checkIn || '-'} → {b.checkOut || '-'}
+                      </span>
+                    </td>
+                    <td className="font-bold text-primary">
+                      ${Number(b.totalAmount || 0).toFixed(2)}
+                    </td>
+                    <td>
+                      <span className={`badge badge-sm font-semibold ${badgeClass(currentStatus)}`}>
+                        {currentStatus}
+                      </span>
+                    </td>
+                    <td className="text-right">
+                      <select
+                        disabled={!canUpdateStatus}
+                        value={currentStatus}
+                        onChange={(e) => onStatusChange?.(getBookingId(b), e.target.value)}
+                        className="select select-bordered select-xs bg-base-100"
+                      >
+                        {STATUS_OPTIONS.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

@@ -18,6 +18,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { useWishlist } from '../../../hooks/useWishlist';
 
 const STAFF_ROLES = ['admin', 'manager', 'receptionist', 'room-keeper'];
+const WISHLIST_PATH = '/wishlist';
 
 const getRoleBadge = (role) => {
   switch (role) {
@@ -57,7 +58,7 @@ const getNavLinksByRole = (role) => {
   return [
     { name: 'Home', path: '/' },
     { name: 'Rooms', path: '/rooms' },
-    { name: 'Wishlist', path: '/saved' },
+    { name: 'Wishlist', path: WISHLIST_PATH },
     { name: 'My Bookings', path: '/my-bookings' },
   ];
 };
@@ -68,7 +69,7 @@ const Navbar = () => {
   const profileRef = useRef(null);
 
   const { user, isAuthenticated, loading, logout } = useAuth();
-  const { wishlist = [] } = useWishlist();
+  const { wishlist = [], syncing = false } = useWishlist();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -81,6 +82,7 @@ const Navbar = () => {
   const isStaff = isAuthenticated && STAFF_ROLES.includes(userRole);
   const roleBadge = getRoleBadge(userRole);
   const navLinks = getNavLinksByRole(isAuthenticated ? userRole : 'guest');
+  const wishlistCount = Array.isArray(wishlist) ? wishlist.length : 0;
 
   const displayName = user?.fullName || user?.name || user?.email?.split('@')[0] || 'User';
   const fallbackPhoto =
@@ -179,10 +181,17 @@ const Navbar = () => {
               }
             >
               <span>{item.name}</span>
-              {item.path === '/saved' && wishlist.length > 0 && (
-                <span className="badge badge-primary badge-xs font-semibold">
-                  {wishlist.length}
+              {item.path === WISHLIST_PATH && (
+                <span
+                  className={`badge badge-xs font-semibold ${
+                    wishlistCount > 0 ? 'badge-primary' : 'badge-ghost'
+                  }`}
+                >
+                  {wishlistCount}
                 </span>
+              )}
+              {item.path === WISHLIST_PATH && syncing && (
+                <span className="loading loading-ring loading-xs text-primary" />
               )}
             </NavLink>
           ))}
@@ -297,12 +306,22 @@ const Navbar = () => {
                           My Bookings
                         </Link>
                         <Link
-                          to="/saved"
+                          to={WISHLIST_PATH}
                           onClick={() => setProfileOpen(false)}
-                          className="flex items-center gap-2 rounded-xl px-3 py-2 hover:bg-base-200"
+                          className="flex items-center justify-between rounded-xl px-3 py-2 hover:bg-base-200"
                         >
-                          <Heart className="h-4 w-4 text-rose-500" />
-                          Wishlist ({wishlist.length})
+                          <span className="flex items-center gap-2">
+                            <Heart className="h-4 w-4 text-rose-500" />
+                            Wishlist
+                          </span>
+                          <span className="flex items-center gap-1.5">
+                            {syncing && (
+                              <span className="loading loading-spinner loading-xs text-primary" />
+                            )}
+                            <span className="badge badge-primary badge-xs font-semibold">
+                              {wishlistCount}
+                            </span>
+                          </span>
                         </Link>
                       </>
                     )}
@@ -366,12 +385,26 @@ const Navbar = () => {
                 to={item.path}
                 onClick={() => setMobileMenuOpen(false)}
                 className={({ isActive }) =>
-                  `rounded-xl px-3 py-2 text-sm font-medium ${
+                  `flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium ${
                     isActive ? 'bg-primary/10 text-primary' : 'hover:bg-base-200'
                   }`
                 }
               >
-                {item.name}
+                <span>{item.name}</span>
+                {item.path === WISHLIST_PATH && (
+                  <span className="flex items-center gap-1.5">
+                    {syncing && (
+                      <span className="loading loading-spinner loading-xs text-primary" />
+                    )}
+                    <span
+                      className={`badge badge-xs font-semibold ${
+                        wishlistCount > 0 ? 'badge-primary' : 'badge-ghost'
+                      }`}
+                    >
+                      {wishlistCount}
+                    </span>
+                  </span>
+                )}
               </NavLink>
             ))}
 

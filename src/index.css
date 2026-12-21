@@ -95,3 +95,4 @@
     -moz-osx-font-smoothing: grayscale;
   }
 }
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, .dark, .dark *));

@@ -18,7 +18,7 @@ import {
   Check,
   Send,
 } from 'lucide-react';
-import { useFeaturedStays, useDestinations, usePerks } from '../../hooks/useStays';
+import { useFeaturedStays, useDestinations, usePerks } from '../../hooks/useRooms';
 import WishlistButton from '../../Components/Common/WishlistButton';
 import GuestReviews from './GuestReviews';
 import AboutUs from '../../Components/Common/AboutUs';
@@ -31,6 +31,9 @@ const iconMap = {
   ShieldCheck,
   Sparkles,
 };
+
+const FALLBACK_ROOM_IMAGE =
+  'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=900&q=80';
 
 const heroSlides = [
   {
@@ -89,6 +92,38 @@ const bookingSteps = [
   },
 ];
 
+const getStayLocation = (stay) =>
+  stay?.location ||
+  [stay?.property?.city, stay?.property?.country].filter(Boolean).join(', ') ||
+  stay?.property?.name ||
+  stay?.city ||
+  'Location not specified';
+
+const getStayPrice = (stay) => {
+  const candidates = [
+    stay?.price,
+    stay?.basePrice,
+    stay?.pricePerNight,
+    stay?.category?.basePrice,
+    stay?.roomCategory?.basePrice,
+  ];
+  for (const val of candidates) {
+    const num = Number(val);
+    if (Number.isFinite(num) && num > 0) return num;
+  }
+  return 0;
+};
+
+const getStayImage = (stay) => {
+  const candidates = [
+    stay?.image,
+    stay?.imageUrl,
+    ...(Array.isArray(stay?.images) ? stay.images : []),
+    ...(Array.isArray(stay?.category?.images) ? stay.category.images : []),
+  ];
+  return candidates.find((src) => typeof src === 'string' && src.trim().length > 0) || '';
+};
+
 const Home = () => {
   const navigate = useNavigate();
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
@@ -142,7 +177,6 @@ const Home = () => {
       <div className="bg-base-100 text-base-content">
         {/* Animated Motion Hero & Search Bar */}
         <section className="relative overflow-hidden border-b border-base-300/60 bg-slate-950 text-white">
-          {/* Ken Burns Motion Background Image */}
           <motion.img
             key={activeSlide.id}
             src={activeSlide.image}
@@ -156,7 +190,6 @@ const Home = () => {
             className="pointer-events-none absolute inset-0 h-full w-full object-cover"
           />
 
-          {/* Ambient Glow Orbs */}
           <motion.div
             animate={{ x: [0, 25, 0], y: [0, -15, 0] }}
             transition={{ duration: 10, repeat: Infinity, ease: 'easeInOut' }}
@@ -190,7 +223,6 @@ const Home = () => {
                   {activeSlide.subtitle}
                 </p>
 
-                {/* Motion Scene Switcher Pills */}
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   {heroSlides.map((slide, idx) => (
                     <button
@@ -213,7 +245,6 @@ const Home = () => {
                 </div>
               </motion.div>
 
-              {/* Floating Live Highlight Card */}
               <motion.div
                 initial={{ opacity: 0, x: 16 }}
                 animate={{ opacity: 1, x: 0 }}
@@ -236,7 +267,6 @@ const Home = () => {
               </motion.div>
             </div>
 
-            {/* Search Form Card */}
             <motion.form
               onSubmit={handleSearch}
               initial={{ opacity: 0, y: 22 }}
@@ -316,7 +346,7 @@ const Home = () => {
           </div>
         </section>
 
-        {/* Featured Stays (from stays.json) */}
+        {/* Featured Stays (max 6 cards from backend rooms API) */}
         <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
           <div className="mb-8 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
             <div>
@@ -339,7 +369,7 @@ const Home = () => {
 
           {staysLoading ? (
             <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-              {[1, 2, 3].map((n) => (
+              {[1, 2, 3, 4, 5, 6].map((n) => (
                 <div
                   key={n}
                   className="h-80 animate-pulse rounded-2xl border border-base-300 bg-base-200/70"
@@ -348,71 +378,102 @@ const Home = () => {
             </div>
           ) : staysError ? (
             <div className="rounded-2xl border border-error/30 bg-error/10 p-6 text-sm text-error">
-              Unable to load featured stays right now. Please check your data source.
+              Unable to load rooms right now. Please try again.
+            </div>
+          ) : featuredStays.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-base-300 bg-base-200/40 p-10 text-center">
+              <p className="text-sm font-medium text-base-content/75">
+                No rooms available yet. Rooms created in Admin Dashboard will appear here.
+              </p>
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-              {featuredStays.map((stay, index) => (
-                <motion.article
-                  key={stay.id}
-                  initial={{ opacity: 0, y: 18 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  whileHover={{ y: -6 }}
-                  viewport={{ once: true, amount: 'some' }}
-                  transition={{ duration: 0.28, delay: index * 0.06 }}
-                  className="group overflow-hidden rounded-2xl border border-base-300 bg-base-200/50 shadow-sm transition duration-300 hover:border-primary/50 hover:shadow-xl"
-                >
-                  <div className="relative h-52 overflow-hidden">
-                    <Link to={`/rooms/${stay.id}`} className="block h-full w-full">
-                      <img
-                        src={stay.image}
-                        alt={stay.title}
-                        className="h-full w-full object-cover transition duration-500 ease-out group-hover:scale-110"
-                      />
-                    </Link>
-                    <span className="badge badge-neutral absolute left-3 top-3 text-xs font-medium shadow-xs">
-                      {stay.type}
-                    </span>
-                    <WishlistButton stay={stay} className="absolute right-3 top-3 z-10" />
-                  </div>
+              {featuredStays.slice(0, 6).map((stay, index) => {
+                const stayId = stay.id || stay._id;
+                const stayImage = getStayImage(stay) || FALLBACK_ROOM_IMAGE;
+                const rawCategory = stay.type || stay.category || stay.roomCategory;
+                const stayType =
+                  typeof rawCategory === 'string'
+                    ? rawCategory
+                    : rawCategory?.name || 'Room';
+                const stayPrice = getStayPrice(stay);
+                const stayRating = stay.rating ?? stay.averageRating;
+                const stayLocation = getStayLocation(stay);
 
-                  <div className="space-y-3 p-5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <Link
-                          to={`/rooms/${stay.id}`}
-                          className="text-lg font-semibold transition-colors group-hover:text-primary"
-                        >
-                          {stay.title}
-                        </Link>
-                        <p className="text-xs text-base-content/70">{stay.location}</p>
-                      </div>
-                      <span className="inline-flex items-center gap-1 rounded-md border border-base-300/70 bg-base-100 px-2 py-1 text-xs font-semibold">
-                        <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                        {stay.rating}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between border-t border-base-300/70 pt-3">
-                      <div>
-                        <span className="text-lg font-bold text-primary">${stay.price}</span>
-                        <span className="text-xs text-base-content/65"> / night</span>
-                      </div>
-                      <Link
-                        to={`/rooms/${stay.id}`}
-                        className="btn btn-sm btn-outline border-base-300 transition hover:btn-primary"
-                      >
-                        Explore
+                return (
+                  <motion.article
+                    key={stayId}
+                    initial={{ opacity: 0, y: 18 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    whileHover={{ y: -6 }}
+                    viewport={{ once: true, amount: 'some' }}
+                    transition={{ duration: 0.28, delay: index * 0.06 }}
+                    className="group overflow-hidden rounded-2xl border border-base-300 bg-base-200/50 shadow-sm transition duration-300 hover:border-primary/50 hover:shadow-xl"
+                  >
+                    <div className="relative h-52 overflow-hidden bg-base-300/50">
+                      <Link to={`/rooms/${stayId}`} className="block h-full w-full">
+                        <img
+                          src={stayImage}
+                          alt={stay.title}
+                          onError={(e) => {
+                            if (e.currentTarget.src !== FALLBACK_ROOM_IMAGE) {
+                              e.currentTarget.src = FALLBACK_ROOM_IMAGE;
+                            }
+                          }}
+                          className="h-full w-full object-cover transition duration-500 ease-out group-hover:scale-110"
+                        />
                       </Link>
+                      <span className="badge badge-neutral absolute left-3 top-3 text-xs font-medium shadow-xs">
+                        {stayType}
+                      </span>
+                      <WishlistButton
+                        stay={{ ...stay, id: stayId, price: stayPrice, location: stayLocation }}
+                        className="absolute right-3 top-3 z-10"
+                      />
                     </div>
-                  </div>
-                </motion.article>
-              ))}
+
+                    <div className="space-y-3 p-5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <Link
+                            to={`/rooms/${stayId}`}
+                            className="block truncate text-lg font-semibold transition-colors group-hover:text-primary"
+                          >
+                            {stay.title}
+                          </Link>
+                          <p className="truncate text-xs text-base-content/70">
+                            {stayLocation}
+                          </p>
+                        </div>
+                        {stayRating != null && (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-base-300/70 bg-base-100 px-2 py-1 text-xs font-semibold">
+                            <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                            {Number(stayRating).toFixed(1)}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between border-t border-base-300/70 pt-3">
+                        <div>
+                          <span className="text-lg font-bold text-primary">${stayPrice}</span>
+                          <span className="text-xs text-base-content/65"> / night</span>
+                        </div>
+                        <Link
+                          to={`/rooms/${stayId}`}
+                          className="btn btn-sm btn-outline border-base-300 transition hover:btn-primary"
+                        >
+                          Explore
+                        </Link>
+                      </div>
+                    </div>
+                  </motion.article>
+                );
+              })}
             </div>
           )}
         </section>
 
-        {/* Explore Destinations (from destinations.json) */}
+        {/* Explore Destinations */}
         <section className="border-y border-base-300/60 bg-base-200/60 py-14">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="mb-8">
@@ -466,7 +527,7 @@ const Home = () => {
           </div>
         </section>
 
-        {/* Stay Essentials / Perks (from perks.json) */}
+        {/* Stay Essentials / Perks */}
         <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
             {perks.map((perk, index) => {
@@ -541,15 +602,12 @@ const Home = () => {
           </div>
         </section>
 
-        {/* About Us */}
         <AboutUs />
 
-        {/* Auto-scrolling Guest Reviews */}
         <section>
           <GuestReviews />
         </section>
 
-        {/* Seasonal Deals & Stay Alerts Strip */}
         <section className="mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
           <motion.div
             initial={{ opacity: 0, y: 16 }}
@@ -573,7 +631,7 @@ const Home = () => {
             {subscribed ? (
               <div className="inline-flex items-center gap-2 rounded-xl border border-success/30 bg-success/10 px-4 py-3 text-sm font-semibold text-success">
                 <Check className="h-4 w-4" />
-                You&apos;re on the list for upcoming stay perks!
+                You're on the list for upcoming stay perks!
               </div>
             ) : (
               <form
@@ -602,10 +660,7 @@ const Home = () => {
           </motion.div>
         </section>
 
-        {/* FAQ */}
         <FaqSection />
-
-        {/* Contact Us */}
         <ContactUs />
       </div>
     </MotionConfig>
