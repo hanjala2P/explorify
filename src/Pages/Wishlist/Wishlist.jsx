@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Heart,
@@ -11,6 +11,9 @@ import {
 } from "lucide-react";
 import { useWishlist } from "../../hooks/useWishlist";
 import { useRooms } from "../../hooks/useRooms";
+import Pagination from "../../Components/Common/Pagination";
+
+const PAGE_SIZE = 6;
 
 const DEFAULT_STAY_IMAGE =
   "https://images.unsplash.com/photo-1611892440504-42a792e24d32?auto=format&fit=crop&w=900&q=80";
@@ -60,17 +63,23 @@ export default function Wishlist() {
   } = useWishlist();
 
   const {
-    data: rooms = [],
+    data: roomsResponse,
     isLoading: roomsLoading,
     error: roomsQueryError,
     refetch: refetchRooms,
-  } = useRooms();
+  } = useRooms({ page: 1, limit: 100 });
+
+  const rooms = useMemo(() => {
+    if (Array.isArray(roomsResponse)) return roomsResponse;
+    return Array.isArray(roomsResponse?.data) ? roomsResponse.data : [];
+  }, [roomsResponse]);
 
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
 
   const roomMap = useMemo(() => {
     const map = new Map();
-    for (const room of Array.isArray(rooms) ? rooms : []) {
+    for (const room of rooms) {
       const id = getRoomId(room);
       if (id != null) map.set(String(id), room);
     }
@@ -117,8 +126,28 @@ export default function Wishlist() {
     });
   }, [mergedItems, query]);
 
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+
+  useEffect(() => {
+    if (page !== safePage) {
+      setPage(safePage);
+    }
+  }, [page, safePage]);
+
+  const paginatedItems = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filtered.slice(start, start + PAGE_SIZE);
+  }, [filtered, safePage]);
+
   const isLoading = wishlistLoading || roomsLoading;
   const combinedError = wishlistError || roomsQueryError?.message || null;
+
+  const handlePageChange = (nextPage) => {
+    const clamped = Math.min(Math.max(1, nextPage), totalPages);
+    setPage(clamped);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   const handleRefreshAll = async () => {
     await Promise.allSettled([
@@ -161,7 +190,10 @@ export default function Wishlist() {
             <input
               type="text"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(1);
+              }}
               placeholder="Search stays..."
               className="w-36 sm:w-44"
             />
@@ -182,7 +214,10 @@ export default function Wishlist() {
           {mergedItems.length > 0 && (
             <button
               type="button"
-              onClick={clearWishlist}
+              onClick={() => {
+                clearWishlist();
+                setPage(1);
+              }}
               disabled={syncing}
               className="btn btn-error btn-outline btn-sm"
             >
@@ -234,123 +269,133 @@ export default function Wishlist() {
           </Link>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {filtered.map(({ id, room }) => {
-            const saved = isSaved(id);
-            const image = getRoomImage(room);
-            const title =
-              room?.title ||
-              (room?.roomNumber ? `Room #${room.roomNumber}` : `Room ${id}`);
-            const type = room?.type || room?.category?.name || "Hotel Suite";
-            const location =
-              room?.location ||
-              room?.property?.name ||
-              [room?.city, room?.country].filter(Boolean).join(", ") ||
-              "";
-            const price =
-              room?.price ??
-              room?.basePrice ??
-              room?.pricePerNight ??
-              room?.category?.basePrice ??
-              0;
-            const rating = room?.rating ?? room?.averageRating ?? 4.8;
+        <>
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+            {paginatedItems.map(({ id, room }) => {
+              const saved = isSaved(id);
+              const image = getRoomImage(room);
+              const title =
+                room?.title ||
+                (room?.roomNumber ? `Room #${room.roomNumber}` : `Room ${id}`);
+              const type = room?.type || room?.category?.name || "Hotel Suite";
+              const location =
+                room?.location ||
+                room?.property?.name ||
+                [room?.city, room?.country].filter(Boolean).join(", ") ||
+                "";
+              const price =
+                room?.price ??
+                room?.basePrice ??
+                room?.pricePerNight ??
+                room?.category?.basePrice ??
+                0;
+              const rating = room?.rating ?? room?.averageRating ?? 4.8;
 
-            return (
-              <article
-                key={id}
-                className="card group overflow-hidden rounded-2xl border border-base-300 bg-base-200/45 shadow-sm transition hover:border-primary/45 hover:shadow-md"
-              >
-                <figure className="relative h-48 overflow-hidden bg-base-300/50">
-                  <img
-                    src={image}
-                    alt={title}
-                    onError={(e) => {
-                      e.currentTarget.src = DEFAULT_STAY_IMAGE;
-                    }}
-                    className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                  />
-
-                  <span className="badge badge-neutral absolute left-3 top-3 text-xs">
-                    {type}
-                  </span>
-
-                  <button
-                    type="button"
-                    disabled={syncing}
-                    onClick={() => toggleWishlist({ ...room, id })}
-                    aria-label={
-                      saved ? "Remove from wishlist" : "Add to wishlist"
-                    }
-                    className={`btn btn-circle btn-sm absolute right-3 top-3 border backdrop-blur ${
-                      saved
-                        ? "btn-error text-error-content"
-                        : "bg-base-100/90 text-base-content border-base-300 hover:border-primary"
-                    }`}
-                  >
-                    <Heart
-                      className={`h-4 w-4 ${saved ? "fill-current" : ""}`}
+              return (
+                <article
+                  key={id}
+                  className="card group overflow-hidden rounded-2xl border border-base-300 bg-base-200/45 shadow-sm transition hover:border-primary/45 hover:shadow-md"
+                >
+                  <figure className="relative h-48 overflow-hidden bg-base-300/50">
+                    <img
+                      src={image}
+                      alt={title}
+                      onError={(e) => {
+                        e.currentTarget.src = DEFAULT_STAY_IMAGE;
+                      }}
+                      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                     />
-                  </button>
-                </figure>
 
-                <div className="card-body space-y-3 p-5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <Link
-                        to={`/rooms/${id}`}
-                        className="block truncate text-base font-semibold hover:text-primary"
-                      >
-                        {title}
-                      </Link>
-                      {location && (
-                        <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-base-content/65">
-                          <MapPin className="h-3.5 w-3.5 shrink-0 text-primary" />
-                          <span className="truncate">{location}</span>
-                        </p>
-                      )}
-                    </div>
-
-                    <span className="badge badge-ghost shrink-0 gap-1 bg-base-100 text-xs font-semibold">
-                      <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                      {Number(rating).toFixed(1)}
+                    <span className="badge badge-neutral absolute left-3 top-3 text-xs">
+                      {type}
                     </span>
-                  </div>
 
-                  <div className="card-actions items-center justify-between border-t border-base-300/70 pt-3">
-                    <div>
-                      <span className="text-lg font-bold text-primary">
-                        ${price}
-                      </span>
-                      <span className="text-xs text-base-content/60">
-                        {" "}
-                        / night
+                    <button
+                      type="button"
+                      disabled={syncing}
+                      onClick={() => toggleWishlist({ ...room, id })}
+                      aria-label={
+                        saved ? "Remove from wishlist" : "Add to wishlist"
+                      }
+                      className={`btn btn-circle btn-sm absolute right-3 top-3 border backdrop-blur ${
+                        saved
+                          ? "btn-error text-error-content"
+                          : "bg-base-100/90 text-base-content border-base-300 hover:border-primary"
+                      }`}
+                    >
+                      <Heart
+                        className={`h-4 w-4 ${saved ? "fill-current" : ""}`}
+                      />
+                    </button>
+                  </figure>
+
+                  <div className="card-body space-y-3 p-5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <Link
+                          to={`/rooms/${id}`}
+                          className="block truncate text-base font-semibold hover:text-primary"
+                        >
+                          {title}
+                        </Link>
+                        {location && (
+                          <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-base-content/65">
+                            <MapPin className="h-3.5 w-3.5 shrink-0 text-primary" />
+                            <span className="truncate">{location}</span>
+                          </p>
+                        )}
+                      </div>
+
+                      <span className="badge badge-ghost shrink-0 gap-1 bg-base-100 text-xs font-semibold">
+                        <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                        {Number(rating).toFixed(1)}
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={syncing}
-                        onClick={() => removeFromWishlist(id)}
-                        className="btn btn-ghost btn-xs text-error"
-                        title="Remove"
-                        aria-label="Remove from wishlist"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                      <Link
-                        to={`/rooms/${id}`}
-                        className="btn btn-primary btn-xs"
-                      >
-                        Explore
-                      </Link>
+                    <div className="card-actions items-center justify-between border-t border-base-300/70 pt-3">
+                      <div>
+                        <span className="text-lg font-bold text-primary">
+                          ${price}
+                        </span>
+                        <span className="text-xs text-base-content/60">
+                          {" "}
+                          / night
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={syncing}
+                          onClick={() => removeFromWishlist(id)}
+                          className="btn btn-ghost btn-xs text-error"
+                          title="Remove"
+                          aria-label="Remove from wishlist"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                        <Link
+                          to={`/rooms/${id}`}
+                          className="btn btn-primary btn-xs"
+                        >
+                          Explore
+                        </Link>
+                      </div>
                     </div>
                   </div>
-                </div>
-              </article>
-            );
-          })}
-        </div>
+                </article>
+              );
+            })}
+          </div>
+
+          <Pagination
+            page={safePage}
+            totalPages={totalPages}
+            totalItems={filtered.length}
+            onPageChange={handlePageChange}
+            disabled={syncing}
+          />
+        </>
       )}
     </div>
   );

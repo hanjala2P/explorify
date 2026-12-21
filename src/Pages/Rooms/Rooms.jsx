@@ -11,6 +11,9 @@ import {
 } from 'lucide-react';
 import { useStays } from '../../hooks/useRooms';
 import WishlistButton from '../../Components/Common/WishlistButton';
+import Pagination from '../../Components/Common/Pagination';
+
+const PAGE_SIZE = 9;
 
 const STAY_TYPE_OPTIONS = [
   { label: 'All', values: [] },
@@ -102,14 +105,29 @@ const RoomCardSkeleton = () => (
 const Rooms = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialLocation = searchParams.get('location') || '';
+  const initialPage = Math.max(1, Number(searchParams.get('page')) || 1);
 
-  const { data: roomsData = [], isLoading, isError } = useStays();
-
+  const [page, setPage] = useState(initialPage);
   const [query, setQuery] = useState(initialLocation);
   const [selectedType, setSelectedType] = useState('All');
   const [maxPrice, setMaxPrice] = useState(500);
   const [sortBy, setSortBy] = useState('featured');
   const [wishlistToast, setWishlistToast] = useState('');
+
+  const {
+    data: staysResponse,
+    isLoading,
+    isFetching,
+    isError,
+  } = useStays({ page, limit: PAGE_SIZE });
+
+  const roomsData = staysResponse?.data ?? [];
+  const meta = staysResponse?.meta ?? {
+    page,
+    limit: PAGE_SIZE,
+    total: roomsData.length,
+    totalPage: 1,
+  };
 
   const maxAvailablePrice = useMemo(() => {
     const prices = roomsData
@@ -129,7 +147,9 @@ const Rooms = () => {
 
   useEffect(() => {
     const urlLocation = searchParams.get('location') || '';
+    const urlPage = Math.max(1, Number(searchParams.get('page')) || 1);
     setQuery(urlLocation);
+    setPage(urlPage);
   }, [searchParams]);
 
   useEffect(() => {
@@ -138,15 +158,32 @@ const Rooms = () => {
     return () => clearTimeout(timer);
   }, [wishlistToast]);
 
-  const handleQueryChange = (value) => {
-    setQuery(value);
+  const syncParams = (nextPage, nextLocation = query) => {
     const nextParams = new URLSearchParams(searchParams);
-    if (value.trim()) {
-      nextParams.set('location', value);
+    if (nextLocation.trim()) {
+      nextParams.set('location', nextLocation);
     } else {
       nextParams.delete('location');
     }
+    if (nextPage > 1) {
+      nextParams.set('page', String(nextPage));
+    } else {
+      nextParams.delete('page');
+    }
     setSearchParams(nextParams, { replace: true });
+  };
+
+  const handleQueryChange = (value) => {
+    setQuery(value);
+    setPage(1);
+    syncParams(1, value);
+  };
+
+  const handlePageChange = (nextPage) => {
+    const clamped = Math.min(Math.max(1, nextPage), meta.totalPage || 1);
+    setPage(clamped);
+    syncParams(clamped);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const filteredRooms = useMemo(() => {
@@ -193,6 +230,7 @@ const Rooms = () => {
     setSelectedType('All');
     setMaxPrice(maxAvailablePrice);
     setSortBy('featured');
+    setPage(1);
     setSearchParams({});
   };
 
@@ -257,7 +295,11 @@ const Rooms = () => {
                 <button
                   key={opt.label}
                   type="button"
-                  onClick={() => setSelectedType(opt.label)}
+                  onClick={() => {
+                    setSelectedType(opt.label);
+                    setPage(1);
+                    syncParams(1);
+                  }}
                   className={`btn btn-xs sm:btn-sm rounded-lg ${
                     selectedType === opt.label
                       ? 'btn-primary'
@@ -315,7 +357,9 @@ const Rooms = () => {
               <span className="font-semibold text-base-content">
                 {filteredRooms.length}
               </span>{' '}
-              {filteredRooms.length === 1 ? 'stay' : 'stays'}
+              {filteredRooms.length === 1 ? 'stay' : 'stays'} on page{' '}
+              <span className="font-semibold text-base-content">{meta.page}</span> of{' '}
+              <span className="font-semibold text-base-content">{meta.totalPage}</span>
             </p>
 
             {filteredRooms.length === 0 ? (
@@ -442,6 +486,14 @@ const Rooms = () => {
                 })}
               </div>
             )}
+
+            <Pagination
+              page={meta.page}
+              totalPages={meta.totalPage}
+              totalItems={meta.total}
+              onPageChange={handlePageChange}
+              disabled={isFetching}
+            />
           </>
         )}
       </div>

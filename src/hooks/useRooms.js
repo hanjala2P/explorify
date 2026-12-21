@@ -15,6 +15,22 @@ const extractList = (res, keys = ['rooms', 'items', 'data']) => {
   return [];
 };
 
+const extractMeta = (res, fallbackCount = 0, params = {}) => {
+  const rawMeta = res?.data?.meta ?? res?.data?.data?.meta ?? {};
+  const page = Math.max(1, Number(rawMeta?.page ?? params?.page ?? 1) || 1);
+  const limit = Math.max(1, Number(rawMeta?.limit ?? params?.limit ?? 9) || 9);
+  const total = Math.max(
+    fallbackCount,
+    Number(rawMeta?.total ?? fallbackCount) || fallbackCount
+  );
+  const totalPage = Math.max(
+    1,
+    Number(rawMeta?.totalPage ?? Math.ceil(total / limit)) || 1
+  );
+
+  return { page, limit, total, totalPage };
+};
+
 const getPositiveNumber = (...candidates) => {
   for (const val of candidates) {
     const num = Number(val);
@@ -78,7 +94,11 @@ export const useRooms = (params) =>
     queryKey: [...ROOMS_QUERY_KEY, params || {}],
     queryFn: async () => {
       const res = await roomApi.getAllRooms(params);
-      return extractList(res).map(normalizeRoom);
+      const data = extractList(res).map(normalizeRoom);
+      return {
+        data,
+        meta: extractMeta(res, data.length, params),
+      };
     },
     staleTime: 1000 * 60 * 2,
   });
@@ -88,16 +108,21 @@ export const useStays = (params) =>
     queryKey: [...STAYS_QUERY_KEY, params || {}],
     queryFn: async () => {
       const res = await roomApi.getAllRooms(params);
-      return extractList(res).map(normalizeRoom);
+      const data = extractList(res).map(normalizeRoom);
+      return {
+        data,
+        meta: extractMeta(res, data.length, params),
+      };
     },
     staleTime: 1000 * 60 * 2,
+    placeholderData: (prev) => prev,
   });
 
 export const useFeaturedStays = () =>
   useQuery({
     queryKey: FEATURED_STAYS_KEY,
     queryFn: async () => {
-      const res = await roomApi.getAllRooms({ limit: 12 });
+      const res = await roomApi.getAllRooms({ page: 1, limit: 12 });
       const rooms = extractList(res).map(normalizeRoom);
       const featuredOnly = rooms.filter((item) => item.featured);
       return featuredOnly.length > 0 ? featuredOnly : rooms;
