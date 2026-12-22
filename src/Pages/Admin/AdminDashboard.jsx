@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import React, { useCallback, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import AdminShell from "../../Components/Admin/AdminShell";
 import { RoomDetailsDrawer } from "../../Components/Admin/RoomCard";
@@ -15,8 +15,10 @@ const API_BASE =
   import.meta?.env?.VITE_API_URL ||
   "https://hotel-backend-lemon-nine.vercel.app/api/v1";
 
+const DASHBOARD_STALE_TIME = 1000 * 60 * 5; // 5 minutes cache
+const DASHBOARD_GC_TIME = 1000 * 60 * 15; // 15 minutes in memory
+
 const getEntityId = (item) => item?.id ?? item?._id ?? "";
-const matchBookingId = (item, targetId) => String(getEntityId(item)) === String(targetId);
 
 const getAuthHeaders = (isMultipart = false) => {
   const token =
@@ -41,7 +43,8 @@ function extractList(responseJson, keys = []) {
 }
 
 function formatValidationError(json, fallback = "Request validation failed") {
-  const details = json?.errors || json?.issues || json?.data?.errors || json?.data?.issues;
+  const details =
+    json?.errors || json?.issues || json?.data?.errors || json?.data?.issues;
   if (Array.isArray(details) && details.length > 0) {
     return details
       .map((item) => {
@@ -73,6 +76,15 @@ function buildRoomFormData(payload, files) {
   return formData;
 }
 
+async function fetchJsonList(url, keys) {
+  const res = await fetch(url, { headers: getAuthHeaders(false) });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || json?.success === false) {
+    throw new Error(formatValidationError(json, `Failed to load ${url}`));
+  }
+  return extractList(json, keys);
+}
+
 export default function AdminDashboard({
   properties: propProperties,
   categories: propCategories,
@@ -88,81 +100,100 @@ export default function AdminDashboard({
 
   const [activeNav, setActiveNav] = useState("overview");
   const [selectedRoom, setSelectedRoom] = useState(null);
-
-  const [properties, setProperties] = useState(Array.isArray(propProperties) ? propProperties : []);
-  const [categories, setCategories] = useState(Array.isArray(propCategories) ? propCategories : []);
-  const [rooms, setRooms] = useState(Array.isArray(propRooms) ? propRooms : []);
-  const [bookings, setBookings] = useState([]);
-  const [bookingsLoading, setBookingsLoading] = useState(false);
-  const [bookingsCount, setBookingsCount] = useState(
-    typeof propBookingsCount === "number" ? propBookingsCount : 0
-  );
-
-  const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState(null);
 
-  const showToast = (type, message) => {
+  const showToast = useCallback((type, message) => {
     setToast({ type, message });
     window.clearTimeout(showToast._timer);
     showToast._timer = window.setTimeout(() => setToast(null), 4500);
-  };
-
-  const fetchBookings = useCallback(async () => {
-    setBookingsLoading(true);
-    try {
-      const json = await bookingApi.listBookings("limit=100");
-      const list = extractList(json, ["bookings", "items"]);
-      setBookings(list);
-      const totalFromMeta = json?.meta?.total ?? json?.data?.total ?? json?.total ?? list.length;
-      setBookingsCount(Number(totalFromMeta) || list.length);
-    } catch {
-      // keep existing
-    } finally {
-      setBookingsLoading(false);
-    }
   }, []);
 
-  const fetchDashboardData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const headers = getAuthHeaders(false);
-      const [propRes, catRes, roomRes] = await Promise.all([
-        fetch(`${API_BASE}/properties?limit=100`, { headers }),
-        fetch(`${API_BASE}/room-categories?limit=100`, { headers }),
-        fetch(`${API_BASE}/rooms?limit=100`, { headers }),
-      ]);
-      const [propJson, catJson, roomJson] = await Promise.all([
-        propRes.ok ? propRes.json() : null,
-        catRes.ok ? catRes.json() : null,
-        roomRes.ok ? roomRes.json() : null,
-      ]);
-      if (propJson) setProperties(extractList(propJson, ["properties", "items"]));
-      if (catJson) setCategories(extractList(catJson, ["categories", "roomCategories", "items"]));
-      if (roomJson) setRooms(extractList(roomJson, ["rooms", "items"]));
-      await fetchBookings();
-    } catch (err) {
-      showToast("error", err?.message || "Failed to load dashboard data");
-    } finally {
-      setLoading(false);
-    }
-  }, [fetchBookings]);
+  const sharedQueryOptions = {
+    staleTime: DASHBOARD_STALE_TIME,
+    gcTime: DASHBOARD_GC_TIME,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchInterval: false,
+  };
 
-  useEffect(() => {
-    fetchDashboardData();
-  }, [fetchDashboardData]);
+  const propertiesQuery = useQuery({
+    queryKey: ["admin-properties"],
+    queryFn: () =>
+      fetchJsonList(`${API_BASE}/properties?limit=100`, ["properties", "items"]),
+    initialData: Array.isArray(propProperties) ? propProperties : undefined,
+    ...sharedQueryOptions,
+  });
+
+  const categoriesQuery = useQuery({
+    queryKey: ["admin-categories"],
+    queryFn: () =>
+      fetchJsonList(`${API_BASE}/room-categories?limit=100`, [
+        "categories",
+        "roomCategories",
+        "items",
+      ]),
+    initialData: Array.isArray(propCategories) ? propCategories : undefined,
+    ...sharedQueryOptions,
+  });
+
+  const roomsQuery = useQuery({
+    queryKey: ["admin-rooms"],
+    queryFn: () => fetchJsonList(`${API_BASE}/rooms?limit=100`, ["rooms", "items"]),
+    initialData: Array.isArray(propRooms) ? propRooms : undefined,
+    ...sharedQueryOptions,
+  });
+
+  const bookingsQuery = useQuery({
+    queryKey: ["bookings", "admin-list"],
+    queryFn: async () => {
+      const json = await bookingApi.listBookings("limit=100");
+      const list = extractList(json, ["bookings", "items"]);
+      const totalFromMeta =
+        json?.meta?.total ?? json?.data?.total ?? json?.total ?? list.length;
+      return { list, total: Number(totalFromMeta) || list.length };
+    },
+    enabled: activeNav === "overview" || activeNav === "bookings",
+    ...sharedQueryOptions,
+  });
+
+  const properties = propertiesQuery.data ?? [];
+  const categories = categoriesQuery.data ?? [];
+  const rooms = roomsQuery.data ?? [];
+  const bookings = bookingsQuery.data?.list ?? [];
+  const bookingsCount =
+    bookingsQuery.data?.total ??
+    (typeof propBookingsCount === "number" ? propBookingsCount : 0);
+
+  const isSyncing =
+    propertiesQuery.isFetching ||
+    categoriesQuery.isFetching ||
+    roomsQuery.isFetching ||
+    bookingsQuery.isFetching;
+
+  const isInitialLoading =
+    propertiesQuery.isLoading ||
+    categoriesQuery.isLoading ||
+    roomsQuery.isLoading;
+
+  const handleRefreshAll = useCallback(async () => {
+    await Promise.allSettled([
+      propertiesQuery.refetch(),
+      categoriesQuery.refetch(),
+      roomsQuery.refetch(),
+      bookingsQuery.refetch(),
+    ]);
+  }, [propertiesQuery, categoriesQuery, roomsQuery, bookingsQuery]);
 
   const handleApproveBooking = async (booking) => {
     const id = getEntityId(booking);
     if (!id) return;
     try {
-      const updated = await bookingApi.updateBookingStatus(id, { status: "CONFIRMED" });
-      setBookings((prev) =>
-        prev.map((b) =>
-          matchBookingId(b, id) ? { ...b, ...updated, status: "CONFIRMED" } : b
-        )
-      );
-      await fetchBookings();
-      await queryClient.invalidateQueries({ queryKey: ["bookings"] });
+      await bookingApi.updateBookingStatus(id, { status: "CONFIRMED" });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["bookings"] }),
+        bookingsQuery.refetch(),
+      ]);
       showToast("success", "Booking request approved");
     } catch (err) {
       showToast("error", err?.message || "Could not approve booking");
@@ -174,19 +205,14 @@ export default function AdminDashboard({
     const id = getEntityId(booking);
     if (!id) return;
     try {
-      const updated = await bookingApi.updateBookingStatus(id, {
+      await bookingApi.updateBookingStatus(id, {
         status: "REJECTED",
         ...(reason ? { reason } : {}),
       });
-      setBookings((prev) =>
-        prev.map((b) =>
-          matchBookingId(b, id)
-            ? { ...b, ...updated, status: "REJECTED", rejectReason: reason || b.rejectReason }
-            : b
-        )
-      );
-      await fetchBookings();
-      await queryClient.invalidateQueries({ queryKey: ["bookings"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["bookings"] }),
+        bookingsQuery.refetch(),
+      ]);
       showToast("success", "Booking request rejected");
     } catch (err) {
       showToast("error", err?.message || "Could not reject booking");
@@ -211,7 +237,14 @@ export default function AdminDashboard({
         }
         created = json?.data ?? payload;
       }
-      if (created) setProperties((prev) => [created, ...prev]);
+
+      if (created) {
+        queryClient.setQueryData(["admin-properties"], (prev = []) => [
+          created,
+          ...(Array.isArray(prev) ? prev : []),
+        ]);
+      }
+      await queryClient.invalidateQueries({ queryKey: ["admin-properties"] });
       showToast("success", `Property "${payload.name}" created`);
       return true;
     } catch (err) {
@@ -233,12 +266,23 @@ export default function AdminDashboard({
         });
         const json = await res.json().catch(() => ({}));
         if (!res.ok || json?.success === false) {
-          console.warn("POST /room-categories failed:", res.status, JSON.stringify(json));
+          console.warn(
+            "POST /room-categories failed:",
+            res.status,
+            JSON.stringify(json)
+          );
           throw new Error(formatValidationError(json, "Failed to create category"));
         }
         created = json?.data ?? payload;
       }
-      if (created) setCategories((prev) => [created, ...prev]);
+
+      if (created) {
+        queryClient.setQueryData(["admin-categories"], (prev = []) => [
+          created,
+          ...(Array.isArray(prev) ? prev : []),
+        ]);
+      }
+      await queryClient.invalidateQueries({ queryKey: ["admin-categories"] });
       showToast("success", `Category "${payload.name}" created`);
       return true;
     } catch (err) {
@@ -265,7 +309,17 @@ export default function AdminDashboard({
         }
         created = json?.data ?? payload;
       }
-      if (created) setRooms((prev) => [created, ...prev]);
+
+      if (created) {
+        queryClient.setQueryData(["admin-rooms"], (prev = []) => [
+          created,
+          ...(Array.isArray(prev) ? prev : []),
+        ]);
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin-rooms"] }),
+        queryClient.invalidateQueries({ queryKey: ["rooms"] }),
+      ]);
       showToast("success", `Room #${payload.roomNumber} created`);
     } catch (err) {
       showToast("error", err?.message || "Could not create room");
@@ -288,8 +342,15 @@ export default function AdminDashboard({
           throw new Error(formatValidationError(json, "Failed to delete room"));
         }
       }
-      setRooms((prev) => prev.filter((r) => getEntityId(r) !== roomId));
+
+      queryClient.setQueryData(["admin-rooms"], (prev = []) =>
+        Array.isArray(prev) ? prev.filter((r) => getEntityId(r) !== roomId) : []
+      );
       setSelectedRoom((prev) => (getEntityId(prev) === roomId ? null : prev));
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin-rooms"] }),
+        queryClient.invalidateQueries({ queryKey: ["rooms"] }),
+      ]);
       showToast("success", "Room deleted");
     } catch (err) {
       showToast("error", err?.message || "Could not delete room");
@@ -318,10 +379,10 @@ export default function AdminDashboard({
       rightHeaderAction={
         <button
           type="button"
-          onClick={fetchDashboardData}
+          onClick={handleRefreshAll}
           className="rounded-xl border border-base-300 bg-base-100 hover:border-primary px-3 py-2 text-xs font-medium text-base-content transition"
         >
-          {loading ? "Syncing..." : "Refresh"}
+          {isSyncing ? "Syncing..." : "Refresh"}
         </button>
       }
     >
@@ -371,7 +432,7 @@ export default function AdminDashboard({
           rooms={rooms}
           properties={properties}
           categories={categories}
-          loading={loading}
+          loading={isInitialLoading}
           selectedRoomId={getEntityId(selectedRoom)}
           onSelectRoom={setSelectedRoom}
           onCreateRoom={handleCreateRoom}
@@ -395,8 +456,8 @@ export default function AdminDashboard({
       {activeNav === "bookings" && (
         <BookingsTab
           bookings={bookings}
-          isLoading={bookingsLoading}
-          onRefresh={fetchBookings}
+          isLoading={bookingsQuery.isLoading}
+          onRefresh={bookingsQuery.refetch}
           onApprove={handleApproveBooking}
           onReject={handleRejectBooking}
         />
