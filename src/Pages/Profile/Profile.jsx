@@ -32,6 +32,16 @@ const STAFF_CONSOLE_PATH = {
 const WISHLIST_PATH = '/wishlist';
 const ITEMS_PER_PAGE = 5;
 
+const ACTIVE_STAY_STATUSES = new Set(['CONFIRMED', 'PAID', 'CHECKED_IN']);
+const COMPLETED_STATUSES = new Set(['CHECKED_OUT', 'COMPLETED']);
+const SPEND_COUNTED_STATUSES = new Set([
+  'CONFIRMED',
+  'PAID',
+  'CHECKED_IN',
+  'CHECKED_OUT',
+  'COMPLETED',
+]);
+
 const roleMetaMap = {
   admin: {
     label: 'Admin',
@@ -128,14 +138,21 @@ const Profile = () => {
   }, [bookingFilter, activeTab]);
 
   const confirmedBookings = useMemo(
-    () =>
-      bookings.filter((b) => {
-        const s = normalizeStatus(b?.status);
-        return s === 'CONFIRMED' || s === 'PAID' || s === 'CHECKED_IN';
-      }),
+    () => bookings.filter((b) => ACTIVE_STAY_STATUSES.has(normalizeStatus(b?.status))),
     [bookings]
   );
   const confirmedCount = confirmedBookings.length;
+
+  const completedBookings = useMemo(
+    () => bookings.filter((b) => COMPLETED_STATUSES.has(normalizeStatus(b?.status))),
+    [bookings]
+  );
+  const completedCount = completedBookings.length;
+
+  const pendingBookings = useMemo(
+    () => bookings.filter((b) => normalizeStatus(b?.status) === 'PENDING'),
+    [bookings]
+  );
 
   const rejectedOrCancelledBookings = useMemo(
     () =>
@@ -156,23 +173,28 @@ const Profile = () => {
 
   const totalSpent = useMemo(
     () =>
-      confirmedBookings.reduce(
-        (sum, b) => sum + (Number(b?.totalAmount ?? b?.totalPrice ?? 0) || 0),
-        0
-      ),
-    [confirmedBookings]
+      bookings.reduce((sum, b) => {
+        const s = normalizeStatus(b?.status);
+        if (!SPEND_COUNTED_STATUSES.has(s)) return sum;
+        return sum + (Number(b?.totalAmount ?? b?.totalPrice ?? 0) || 0);
+      }, 0),
+    [bookings]
   );
 
   const filteredBookings = useMemo(() => {
     if (bookingFilter === 'CONFIRMED') return confirmedBookings;
-    if (bookingFilter === 'PENDING') {
-      return bookings.filter((b) => normalizeStatus(b?.status) === 'PENDING');
-    }
-    if (bookingFilter === 'REJECTED_CANCELLED') {
-      return rejectedOrCancelledBookings;
-    }
+    if (bookingFilter === 'COMPLETED') return completedBookings;
+    if (bookingFilter === 'PENDING') return pendingBookings;
+    if (bookingFilter === 'REJECTED_CANCELLED') return rejectedOrCancelledBookings;
     return bookings;
-  }, [bookings, bookingFilter, confirmedBookings, rejectedOrCancelledBookings]);
+  }, [
+    bookings,
+    bookingFilter,
+    confirmedBookings,
+    completedBookings,
+    pendingBookings,
+    rejectedOrCancelledBookings,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(filteredBookings.length / ITEMS_PER_PAGE));
 
@@ -328,16 +350,27 @@ const Profile = () => {
         )}
 
         <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-2xl border border-base-300 bg-base-200/40 p-5">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('recent');
+              setBookingFilter('COMPLETED');
+            }}
+            className="rounded-2xl border border-base-300 bg-base-200/40 p-5 text-left transition hover:border-primary/50 hover:bg-base-200/70"
+          >
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
-                Active Stays
+                Active / Completed
               </span>
               <BookmarkCheck className="h-5 w-5 text-primary" />
             </div>
-            <p className="mt-2 text-3xl font-bold">{confirmedCount}</p>
-            <p className="mt-0.5 text-xs text-base-content/65">Confirmed bookings</p>
-          </div>
+            <p className="mt-2 text-3xl font-bold">
+              {confirmedCount > 0 ? confirmedCount : completedCount}
+            </p>
+            <p className="mt-0.5 text-xs text-base-content/65">
+              {confirmedCount} active • {completedCount} checked out
+            </p>
+          </button>
 
           <Link
             to={isStaff ? consolePath : WISHLIST_PATH}
@@ -389,7 +422,9 @@ const Profile = () => {
               <ShieldCheck className="h-5 w-5 text-success" />
             </div>
             <p className="mt-2 text-3xl font-bold text-primary">${totalSpent}</p>
-            <p className="mt-0.5 text-xs text-base-content/65">Across active stays</p>
+            <p className="mt-0.5 text-xs text-base-content/65">
+              Confirmed & checked-out stays
+            </p>
           </div>
         </div>
 
@@ -481,12 +516,8 @@ const Profile = () => {
                 {[
                   { id: 'ALL', label: `All (${bookings.length})` },
                   { id: 'CONFIRMED', label: `Confirmed (${confirmedCount})` },
-                  {
-                    id: 'PENDING',
-                    label: `Pending (${
-                      bookings.filter((b) => normalizeStatus(b?.status) === 'PENDING').length
-                    })`,
-                  },
+                  { id: 'COMPLETED', label: `Checked Out (${completedCount})` },
+                  { id: 'PENDING', label: `Pending (${pendingBookings.length})` },
                   {
                     id: 'REJECTED_CANCELLED',
                     label: `Rejected / Cancelled (${rejectedOrCancelledBookings.length})`,
@@ -555,11 +586,11 @@ const Profile = () => {
                                 className={`badge badge-xs font-semibold ${
                                   status === 'REJECTED' || status === 'CANCELLED'
                                     ? 'badge-error badge-outline'
-                                    : status === 'CONFIRMED' ||
-                                        status === 'PAID' ||
-                                        status === 'CHECKED_IN'
-                                      ? 'badge-success'
-                                      : 'badge-warning'
+                                    : COMPLETED_STATUSES.has(status)
+                                      ? 'badge-info badge-outline'
+                                      : ACTIVE_STAY_STATUSES.has(status)
+                                        ? 'badge-success'
+                                        : 'badge-warning'
                                 }`}
                               >
                                 {status}
