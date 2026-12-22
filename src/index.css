@@ -44,7 +44,6 @@
 /* Explorify Dark Theme */
 @plugin "daisyui/theme" {
   name: "dark";
-  prefersdark: true;
   color-scheme: "dark";
 
   --color-base-100: #0b1120;
@@ -52,7 +51,6 @@
   --color-base-300: #1e293b;
   --color-base-content: #f1f5f9;
 
-  /* Light-এর মতো একই primary রাখতে চাইলে */
   --color-primary: #d97706;
   --color-primary-content: #ffffff;
 
@@ -83,6 +81,19 @@
 }
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, .dark, .dark *));
+
+/* Fallback/explicit primary variable sync in case any stylesheet reads --color-primary directly */
+:root,
+[data-theme="light"] {
+  --color-primary: #d97706;
+  --color-primary-content: #ffffff;
+}
+
+[data-theme="dark"],
+.dark {
+  --color-primary: #d97706;
+  --color-primary-content: #ffffff;
+}
 
 @layer base {
   html {
