@@ -60,13 +60,18 @@ export default function AdminDashboard({ currentUserId, bookingsCount: bookingsC
 
   const data = useDashboardData({ activeNav, bookingsCountProp, showToast });
   const { cashLedger, walkIns } = useFrontDeskLedger();
+  const refreshAllRef = useRef(data.refreshAll);
+
+  useEffect(() => {
+    refreshAllRef.current = data.refreshAll;
+  }, [data.refreshAll]);
 
   // Keep Admin synced with Receptionist & Housekeeping updates
   useEffect(() => {
     const syncCrossRole = () => {
       setHkRoomOverrides(readJsonStorage(HK_ROOM_OVERRIDES_KEY, {}));
       setStayOverrides(readJsonStorage(STAY_OVERRIDES_KEY, {}));
-      data.refreshAll?.();
+      refreshAllRef.current?.();
     };
 
     window.addEventListener("frontdesk:updated", syncCrossRole);
@@ -80,7 +85,7 @@ export default function AdminDashboard({ currentUserId, bookingsCount: bookingsC
       window.removeEventListener("staff:tasks-updated", syncCrossRole);
       window.removeEventListener("storage", syncCrossRole);
     };
-  }, [data.refreshAll]);
+  }, []);
 
   const mergedRooms = useMemo(() => {
     const raw = Array.isArray(data.rooms) ? data.rooms : [];
@@ -161,7 +166,7 @@ export default function AdminDashboard({ currentUserId, bookingsCount: bookingsC
       rightHeaderAction={
         <button
           type="button"
-          onClick={data.refreshAll}
+          onClick={() => data.refreshAll?.()}
           className="rounded-xl border border-base-300 bg-base-100 hover:border-primary px-3 py-2 text-xs font-medium text-base-content transition"
         >
           {data.isSyncing ? "Syncing..." : "Refresh"}
@@ -232,6 +237,7 @@ export default function AdminDashboard({ currentUserId, bookingsCount: bookingsC
       {activeNav === "categories" && (
         <CategoriesTab
           categories={data.categories}
+          properties={data.properties}
           onCreateCategory={data.createCategory}
         />
       )}
