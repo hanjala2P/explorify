@@ -15,11 +15,17 @@ import Register from '../Pages/Auth/Register';
 // Route Guards & Protected Pages
 import ProtectedRoute from './ProtectedRoute';
 import AdminRoute from './AdminRoute';
+import RoleRoute from './RoleRoute';
 import Profile from '../Pages/Profile/Profile';
 import AdminDashboard from '../Pages/Admin/AdminDashboard';
 import Booking from '../Pages/Booking/Booking';
 import MyBookings from '../Pages/MyBookings/MyBookings';
 import BookingInvoice from '../Pages/Booking/BookingInvoice';
+
+// Staff Workspaces
+import ManagerDashboard from '../Pages/Staff/ManagerDashboard';
+import ReceptionistDashboard from '../Pages/Staff/ReceptionistDashboard';
+import HousekeepingDashboard from '../Pages/Staff/HousekeepingDashboard';
 
 export const router = createBrowserRouter([
   {
@@ -79,13 +85,41 @@ export const router = createBrowserRouter([
         ),
       },
 
-      // Admin / Staff Protected Route
+      // Admin Protected Route
       {
         path: 'admin',
         element: (
           <AdminRoute>
-            <AdminDashboard />
+            <RoleRoute allowedRoles={['ADMIN']}>
+              <AdminDashboard />
+            </RoleRoute>
           </AdminRoute>
+        ),
+      },
+
+      // Role-Based Staff Routes
+      {
+        path: 'manager',
+        element: (
+          <RoleRoute allowedRoles={['ADMIN', 'MANAGER']}>
+            <ManagerDashboard />
+          </RoleRoute>
+        ),
+      },
+      {
+        path: 'receptionist',
+        element: (
+          <RoleRoute allowedRoles={['ADMIN', 'MANAGER', 'RECEPTIONIST']}>
+            <ReceptionistDashboard />
+          </RoleRoute>
+        ),
+      },
+      {
+        path: 'housekeeping',
+        element: (
+          <RoleRoute allowedRoles={['ADMIN', 'MANAGER', 'HOUSEKEEPING']}>
+            <HousekeepingDashboard />
+          </RoleRoute>
         ),
       },
 

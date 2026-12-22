@@ -1,10 +1,11 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   LayoutDashboard,
   BedDouble,
   Building2,
   FolderKanban,
   CalendarCheck,
+  ClipboardList,
   ShieldCheck,
   ChevronLeft,
   ChevronRight,
@@ -16,7 +17,20 @@ const NAV_ITEMS = [
   { id: "properties", label: "Properties", icon: Building2, countKey: "properties" },
   { id: "categories", label: "Categories", icon: FolderKanban, countKey: "categories" },
   { id: "bookings", label: "Bookings", icon: CalendarCheck, countKey: "bookings" },
-  { id: "users", label: "Roles & Staff", icon: ShieldCheck, countKey: null },
+  {
+    id: "tasks",
+    label: "Staff Tasks",
+    icon: ClipboardList,
+    countKey: null,
+    managerOnly: true,
+  },
+  {
+    id: "users",
+    label: "Roles & Staff",
+    icon: ShieldCheck,
+    countKey: null,
+    adminOnly: true,
+  },
 ];
 
 const WORKSPACE_TITLES = {
@@ -25,17 +39,36 @@ const WORKSPACE_TITLES = {
   properties: "Properties Workspace",
   categories: "Categories Workspace",
   bookings: "Bookings Workspace",
+  tasks: "Staff Tasks Workspace",
   users: "Roles & Staff Workspace",
 };
 
 export default function AdminShell({
   activeNav = "overview",
   onSelectNav,
+  showRoleManager = true,
+  showStaffTasks = false,
   counts = {},
   rightHeaderAction = null,
   children,
 }) {
   const [collapsed, setCollapsed] = useState(false);
+
+  const visibleNavItems = useMemo(
+    () =>
+      NAV_ITEMS.filter((item) => {
+        if (item.adminOnly) return showRoleManager;
+        if (item.managerOnly) return showStaffTasks;
+        return true;
+      }),
+    [showRoleManager, showStaffTasks]
+  );
+
+  const headerTitle =
+    !showRoleManager && activeNav === "overview"
+      ? "Manager Workspace"
+      : WORKSPACE_TITLES[activeNav] ||
+        (showRoleManager ? "Admin Workspace" : "Manager Workspace");
 
   return (
     <div className="min-h-screen bg-base-200/40 text-base-content flex">
@@ -51,7 +84,7 @@ export default function AdminShell({
                 Explorify
               </p>
               <h2 className="truncate text-sm font-bold text-base-content">
-                Admin Studio
+                {showRoleManager ? "Admin Studio" : "Manager Studio"}
               </h2>
             </div>
           )}
@@ -70,7 +103,7 @@ export default function AdminShell({
         </div>
 
         <nav className="space-y-1.5 p-3" aria-label="Admin sidebar navigation">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeNav === item.id;
             const count = item.countKey ? counts?.[item.countKey] : null;
@@ -112,7 +145,7 @@ export default function AdminShell({
       <div className="min-w-0 flex-1 flex flex-col">
         <header className="flex items-center justify-between gap-4 border-b border-base-300 bg-base-100/80 px-5 py-4 backdrop-blur">
           <h1 className="text-lg sm:text-xl font-bold tracking-tight">
-            {WORKSPACE_TITLES[activeNav] || "Admin Workspace"}
+            {headerTitle}
           </h1>
           {rightHeaderAction}
         </header>

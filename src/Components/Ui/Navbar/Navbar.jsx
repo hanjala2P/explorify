@@ -20,8 +20,24 @@ import {
 import { useAuth } from '../../../context/AuthContext';
 import { useWishlist } from '../../../hooks/useWishlist';
 
-const STAFF_ROLES = ['admin', 'manager', 'receptionist', 'room-keeper'];
+const STAFF_ROLES = ['admin', 'manager', 'receptionist', 'room-keeper', 'housekeeping'];
 const WISHLIST_PATH = '/wishlist';
+
+const getDashboardPath = (role) => {
+  switch ((role || '').toLowerCase()) {
+    case 'admin':
+      return '/admin';
+    case 'manager':
+      return '/manager';
+    case 'receptionist':
+      return '/receptionist';
+    case 'room-keeper':
+    case 'housekeeping':
+      return '/housekeeping';
+    default:
+      return '/';
+  }
+};
 
 const getRoleBadge = (role) => {
   switch (role) {
@@ -32,6 +48,7 @@ const getRoleBadge = (role) => {
     case 'receptionist':
       return { label: 'Receptionist', className: 'badge-info' };
     case 'room-keeper':
+    case 'housekeeping':
       return { label: 'Room Keeper', className: 'badge-warning' };
     default:
       return { label: 'Guest', className: 'badge-ghost' };
@@ -40,20 +57,25 @@ const getRoleBadge = (role) => {
 
 const getNavLinksByRole = (role) => {
   const normalized = (role || 'guest').toLowerCase();
+  const dashboardPath = getDashboardPath(normalized);
 
   if (normalized === 'admin' || normalized === 'manager') {
     return [
       { name: 'Home', path: '/', icon: Home },
-      { name: 'Dashboard', path: '/admin', icon: LayoutDashboard },
+      { name: 'Dashboard', path: dashboardPath, icon: LayoutDashboard },
       { name: 'Rooms', path: '/rooms', icon: BedDouble },
       { name: 'Bookings', path: '/my-bookings', icon: BookmarkCheck },
     ];
   }
 
-  if (normalized === 'receptionist' || normalized === 'room-keeper') {
+  if (
+    normalized === 'receptionist' ||
+    normalized === 'room-keeper' ||
+    normalized === 'housekeeping'
+  ) {
     return [
       { name: 'Home', path: '/', icon: Home },
-      { name: 'Staff Panel', path: '/admin', icon: ShieldCheck },
+      { name: 'Staff Panel', path: dashboardPath, icon: ShieldCheck },
       { name: 'Rooms', path: '/rooms', icon: BedDouble },
     ];
   }
@@ -83,6 +105,7 @@ const Navbar = () => {
 
   const userRole = (user?.role || 'guest').toLowerCase();
   const isStaff = isAuthenticated && STAFF_ROLES.includes(userRole);
+  const dashboardPath = getDashboardPath(userRole);
   const roleBadge = getRoleBadge(userRole);
   const navLinks = getNavLinksByRole(isAuthenticated ? userRole : 'guest');
   const wishlistCount = Array.isArray(wishlist) ? wishlist.length : 0;
@@ -297,7 +320,7 @@ const Navbar = () => {
 
                     {isStaff ? (
                       <Link
-                        to="/admin"
+                        to={dashboardPath}
                         onClick={() => setProfileOpen(false)}
                         className="flex items-center gap-2 rounded-xl px-3 py-2 hover:bg-base-200"
                       >

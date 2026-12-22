@@ -15,8 +15,22 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 
+const ROLE_REDIRECT_MAP = {
+  ADMIN: '/admin',
+  MANAGER: '/manager',
+  RECEPTIONIST: '/receptionist',
+  HOUSEKEEPING: '/housekeeping',
+  GUEST: '/',
+};
+
+const resolveRoleRoute = (role) => {
+  const normalized = String(role || 'GUEST').trim().toUpperCase();
+  return ROLE_REDIRECT_MAP[normalized] || '/';
+};
+
 const Login = () => {
   const {
+    user,
     login,
     verifyLoginOtp,
     loginWithGoogle,
@@ -29,7 +43,7 @@ const Login = () => {
 
   const navigate = useNavigate();
   const location = useLocation();
-  const from = location.state?.from?.pathname || '/';
+  const explicitFrom = location.state?.from?.pathname;
 
   // 'login' | 'login-otp' | 'forgot-email' | 'reset-otp' | 'reset-password'
   const [step, setStep] = useState('login');
@@ -51,6 +65,16 @@ const Login = () => {
     setInfoMsg('');
   };
 
+  const redirectAfterAuth = (authResult) => {
+    const role =
+      authResult?.user?.role ??
+      authResult?.data?.user?.role ??
+      authResult?.role ??
+      user?.role;
+    const target = explicitFrom || resolveRoleRoute(role);
+    navigate(target, { replace: true });
+  };
+
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
     resetMessages();
@@ -65,7 +89,7 @@ const Login = () => {
         toast.info(msg, 'OTP Sent');
       } else {
         toast.success('Signed in successfully!', 'Welcome back');
-        navigate(from, { replace: true });
+        redirectAfterAuth(res);
       }
     } catch (err) {
       const msg = err?.message || 'Login failed. Please try again.';
@@ -80,9 +104,9 @@ const Login = () => {
     resetMessages();
     setIsGoogleLoading(true);
     try {
-      await loginWithGoogle();
+      const res = await loginWithGoogle();
       toast.success('Signed in with Google!', 'Welcome back');
-      navigate(from, { replace: true });
+      redirectAfterAuth(res);
     } catch (err) {
       const msg = err?.message || 'Google sign-in failed.';
       setErrorMsg(msg);
@@ -97,9 +121,9 @@ const Login = () => {
     resetMessages();
     setIsSubmitting(true);
     try {
-      await verifyLoginOtp({ email, otp });
+      const res = await verifyLoginOtp({ email, otp });
       toast.success('OTP verified! You are now signed in.', 'Welcome back');
-      navigate(from, { replace: true });
+      redirectAfterAuth(res);
     } catch (err) {
       const msg = err?.message || 'Invalid or expired OTP.';
       setErrorMsg(msg);

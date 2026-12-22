@@ -24,6 +24,7 @@ export default function OverviewTab({
   categories = [],
   bookings = [],
   bookingsCount = 0,
+  showRoleManager = true,
   onNavigateTab,
   onSelectRoom,
 }) {
@@ -138,14 +139,16 @@ export default function OverviewTab({
           <Plus className="h-3.5 w-3.5" />
           Add Category
         </button>
-        <button
-          type="button"
-          onClick={() => onNavigateTab?.("users")}
-          className="btn btn-outline btn-sm rounded-xl gap-1.5"
-        >
-          <ShieldCheck className="h-3.5 w-3.5" />
-          Roles & Staff
-        </button>
+        {showRoleManager && (
+          <button
+            type="button"
+            onClick={() => onNavigateTab?.("users")}
+            className="btn btn-outline btn-sm rounded-xl gap-1.5"
+          >
+            <ShieldCheck className="h-3.5 w-3.5" />
+            Roles & Staff
+          </button>
+        )}
       </div>
 
       {/* Recent Bookings & Recent Rooms */}

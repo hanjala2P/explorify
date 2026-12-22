@@ -48,11 +48,17 @@ const clearGooglePhoto = () => {
   sessionStorage.removeItem(GOOGLE_PHOTO_KEY);
 };
 
+const normalizeRole = (role) => {
+  if (!role) return 'GUEST';
+  return String(role).trim().toUpperCase();
+};
+
 const normalizeUser = (rawUser, fallbackPhoto = '') => {
   if (!rawUser) return null;
   const resolvedPhoto = rawUser.avatar || rawUser.photoURL || fallbackPhoto || '';
   return {
     ...rawUser,
+    role: normalizeRole(rawUser.role),
     fullName: rawUser.fullName || rawUser.name || '',
     avatar: resolvedPhoto,
   };
@@ -343,6 +349,9 @@ export const AuthProvider = ({ children }) => {
       // ব্যাকএন্ড এরর দিলেও লোকাল সেশন পরিষ্কার করে দেব
     } finally {
       clearSession();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('auth:session-cleared'));
+      }
     }
   };
 
