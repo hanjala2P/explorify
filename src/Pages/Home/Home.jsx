@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { motion, MotionConfig } from 'framer-motion';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Search,
   Calendar,
@@ -17,9 +18,11 @@ import {
   PawPrint,
   Check,
   Send,
+  BedDouble,
+  Heart,
 } from 'lucide-react';
-import { useFeaturedStays, useDestinations, usePerks } from '../../hooks/useRooms';
-import WishlistButton from '../../Components/Common/WishlistButton';
+import { useFeaturedStays, usePerks } from '../../hooks/useRooms';
+import { useWishlist } from '../../hooks/useWishlist';
 import GuestReviews from './GuestReviews';
 import AboutUs from '../../Components/Common/AboutUs';
 import FaqSection from '../../Components/Common/FaqSection';
@@ -68,6 +71,33 @@ const heroSlides = [
       'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1600&q=80',
     tag: 'Flexible Dates • Free 24h Cancellation',
     presetGuests: '3 Guests',
+  },
+];
+
+const dummyCuratedStays = [
+  {
+    id: 'dummy-1',
+    tag: 'POPULAR PICK',
+    title: 'Oceanview Deluxe Suite',
+    subtitle: 'King bed · Balcony · Breakfast included',
+    price: '$145 / night',
+    to: '/rooms',
+  },
+  {
+    id: 'dummy-2',
+    tag: 'FAMILY CHOICE',
+    title: 'Garden Courtyard Loft',
+    subtitle: '2 bedrooms · Quiet lane · Late checkout',
+    price: '$190 / night',
+    to: '/rooms',
+  },
+  {
+    id: 'dummy-3',
+    tag: 'EXPRESS STAY',
+    title: 'City Center Studio',
+    subtitle: 'Workspace · Fast Wi-Fi · Instant invoice',
+    price: '$95 / night',
+    to: '/rooms',
   },
 ];
 
@@ -126,15 +156,28 @@ const getStayImage = (stay) => {
 
 const Home = () => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
   const [destination, setDestination] = useState('');
   const [checkIn, setCheckIn] = useState('');
   const [checkOut, setCheckOut] = useState('');
   const [guests, setGuests] = useState('2 Guests');
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [subscribed, setSubscribed] = useState(false);
+  const [pendingWishlistId, setPendingWishlistId] = useState(null);
+
+  const { isSaved, toggleWishlist, refreshWishlist, syncing } = useWishlist();
 
   const activeSlide = heroSlides[activeSlideIndex];
+
+  useEffect(() => {
+    if (isPaused || heroSlides.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setActiveSlideIndex((prev) => (prev + 1) % heroSlides.length);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [isPaused]);
 
   const {
     data: featuredStays = [],
@@ -142,12 +185,24 @@ const Home = () => {
     isError: staysError,
   } = useFeaturedStays();
 
-  const {
-    data: destinations = [],
-    isLoading: destLoading,
-  } = useDestinations();
-
   const { data: perks = [] } = usePerks();
+
+  const handleToggleWishlistIcon = async (e, payload, stayId) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!stayId || pendingWishlistId === stayId) return;
+
+    setPendingWishlistId(stayId);
+    try {
+      await toggleWishlist(payload);
+      await queryClient.invalidateQueries({ queryKey: ['wishlist'] });
+      if (typeof refreshWishlist === 'function') {
+        await refreshWishlist();
+      }
+    } finally {
+      setPendingWishlistId(null);
+    }
+  };
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -176,7 +231,11 @@ const Home = () => {
     <MotionConfig reducedMotion="user">
       <div className="bg-base-100 text-base-content">
         {/* Animated Motion Hero & Search Bar */}
-        <section className="relative overflow-hidden border-b border-base-300/60 bg-slate-950 text-white">
+        <section
+          onMouseEnter={() => setIsPaused(true)}
+          onMouseLeave={() => setIsPaused(false)}
+          className="relative overflow-hidden border-b border-base-300/60 bg-slate-950 text-white"
+        >
           <motion.img
             key={activeSlide.id}
             src={activeSlide.image}
@@ -399,6 +458,16 @@ const Home = () => {
                 const stayPrice = getStayPrice(stay);
                 const stayRating = stay.rating ?? stay.averageRating;
                 const stayLocation = getStayLocation(stay);
+                const saved = isSaved(stayId);
+                const isBusy = syncing || pendingWishlistId === stayId;
+
+                const wishlistPayload = {
+                  ...stay,
+                  id: stayId,
+                  price: stayPrice,
+                  location: stayLocation,
+                  image: stayImage,
+                };
 
                 return (
                   <motion.article
@@ -426,10 +495,25 @@ const Home = () => {
                       <span className="badge badge-neutral absolute left-3 top-3 text-xs font-medium shadow-xs">
                         {stayType}
                       </span>
-                      <WishlistButton
-                        stay={{ ...stay, id: stayId, price: stayPrice, location: stayLocation }}
-                        className="absolute right-3 top-3 z-10"
-                      />
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={(e) =>
+                          handleToggleWishlistIcon(e, wishlistPayload, stayId)
+                        }
+                        aria-label={
+                          saved ? 'Remove from wishlist' : 'Add to wishlist'
+                        }
+                        className={`btn btn-circle btn-sm absolute right-3 top-3 z-10 border backdrop-blur ${
+                          saved
+                            ? 'btn-error text-error-content'
+                            : 'border-base-300 bg-base-100/90 text-base-content hover:border-primary'
+                        }`}
+                      >
+                        <Heart
+                          className={`h-4 w-4 ${saved ? 'fill-current' : ''}`}
+                        />
+                      </button>
                     </div>
 
                     <div className="space-y-3 p-5">
@@ -473,57 +557,70 @@ const Home = () => {
           )}
         </section>
 
-        {/* Explore Destinations */}
+        {/* Dummy Curated Stays Section */}
         <section className="border-y border-base-300/60 bg-base-200/60 py-14">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="mb-8">
-              <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-                Destinations
-              </p>
-              <h2 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
-                Explore popular getaways
-              </h2>
+            <div className="mb-8 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+              <div>
+                <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-primary">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Curated Picks
+                </p>
+                <h2 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
+                  Handpicked stays for your next trip
+                </h2>
+              </div>
+
+              <Link
+                to="/rooms"
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline"
+              >
+                View all rooms
+                <ArrowRight className="h-4 w-4" />
+              </Link>
             </div>
 
-            {destLoading ? (
-              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-                {[1, 2, 3, 4].map((n) => (
-                  <div
-                    key={n}
-                    className="h-56 animate-pulse rounded-2xl border border-base-300 bg-base-300/50"
-                  />
-                ))}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-                {destinations.map((place, index) => (
-                  <motion.div
-                    key={place.id || place.name}
-                    initial={{ opacity: 0, y: 16 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    whileHover={{ y: -5 }}
-                    viewport={{ once: true, amount: 'some' }}
-                    transition={{ duration: 0.28, delay: index * 0.05 }}
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+              {dummyCuratedStays.map((item, index) => (
+                <motion.div
+                  key={item.id}
+                  initial={{ opacity: 0, y: 16 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  whileHover={{ y: -5 }}
+                  viewport={{ once: true, amount: 'some' }}
+                  transition={{ duration: 0.28, delay: index * 0.06 }}
+                >
+                  <Link
+                    to={item.to}
+                    className="group flex h-full flex-col justify-between rounded-2xl border border-base-300 bg-base-100 p-5 shadow-sm transition duration-300 hover:border-primary/60 hover:shadow-lg"
                   >
-                    <Link
-                      to={`/rooms?location=${encodeURIComponent(place.name)}`}
-                      className="group relative block h-56 overflow-hidden rounded-2xl border border-base-300 bg-slate-900 shadow-sm transition duration-300 hover:border-primary/60 hover:shadow-xl"
-                    >
-                      <img
-                        src={place.image}
-                        alt={place.name}
-                        className="h-full w-full object-cover opacity-80 transition duration-500 ease-out group-hover:scale-110 group-hover:opacity-90"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/25 to-transparent transition duration-300 group-hover:from-slate-950/95" />
-                      <div className="absolute bottom-4 left-4 right-4 text-white transition-transform duration-300 group-hover:translate-x-1">
-                        <h3 className="text-base font-semibold">{place.name}</h3>
-                        <p className="text-xs text-slate-300">{place.stays}</p>
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="rounded-full bg-base-200 px-2.5 py-0.5 text-[10px] font-semibold tracking-wider text-base-content/70">
+                          {item.tag}
+                        </span>
+                        <BedDouble className="h-4 w-4 text-base-content/45 transition group-hover:text-primary" />
                       </div>
-                    </Link>
-                  </motion.div>
-                ))}
-              </div>
-            )}
+
+                      <div>
+                        <h3 className="text-lg font-bold tracking-tight text-base-content">
+                          {item.title}
+                        </h3>
+                        <p className="mt-1 text-xs text-base-content/65">{item.subtitle}</p>
+                      </div>
+                    </div>
+
+                    <div className="mt-6 flex items-center justify-between border-t border-base-300/70 pt-3.5">
+                      <span className="text-sm font-bold text-base-content">{item.price}</span>
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary">
+                        Book now
+                        <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
+                      </span>
+                    </div>
+                  </Link>
+                </motion.div>
+              ))}
+            </div>
           </div>
         </section>
 

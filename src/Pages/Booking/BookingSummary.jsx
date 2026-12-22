@@ -1,114 +1,128 @@
-import React from 'react';
-import { MapPin, ShieldCheck, CheckCircle2 } from 'lucide-react';
+import React, { useMemo } from 'react';
 
-const BookingSummary = ({
-  stay,
-  guestsSummary,
-  nights,
-  subtotal,
-  petFee,
-  petsCount,
-  petFeePerNight,
-  serviceFee,
-  totalAmount,
-  paymentMethod,
-  paidAmount,
-  dueAmount,
-  isPayLater,
-  isPending,
-}) => {
+const PAYMENT_OPTION_LABELS = {
+  FULL: 'full',
+  ADVANCE_50: 'advance 50%',
+  PAY_LATER: 'pay later',
+};
+
+const getNightlyPrice = (room) => {
+  const candidates = [
+    room?.price,
+    room?.pricePerNight,
+    room?.basePrice,
+    room?.nightlyPrice,
+    room?.nightlyRate,
+    room?.rate,
+    room?.category?.basePrice,
+    room?.roomCategory?.basePrice,
+  ];
+  for (const val of candidates) {
+    const num = Number(val);
+    if (Number.isFinite(num) && num > 0) return num;
+  }
+  return 0;
+};
+
+const formatMoney = (value) => {
+  const num = Number(value) || 0;
+  return Number.isInteger(num) ? `$${num}` : `$${num.toFixed(2)}`;
+};
+
+export default function BookingSummary({
+  room,
+  nights = 0,
+  adults = 1,
+  childrenCount = 0,
+  pets = 0,
+  petFeePerNight = 15,
+  paymentOption = 'FULL',
+}) {
+  const breakdown = useMemo(() => {
+    const nightlyPrice = getNightlyPrice(room);
+    const safeNights = Math.max(0, Number(nights) || 0);
+    const safeAdults = Math.max(1, Number(adults) || 1);
+    const safeChildren = Math.max(0, Number(childrenCount) || 0);
+    const safePets = Math.max(0, Number(pets) || 0);
+    const safePetFee = Math.max(0, Number(petFeePerNight) || 0);
+
+    const roomSubtotal = safeNights * nightlyPrice;
+    const petSubtotal = safePets > 0 ? safeNights * safePets * safePetFee : 0;
+    const totalAmount = roomSubtotal + petSubtotal;
+
+    const normalizedOption = String(paymentOption || 'FULL').toUpperCase();
+    const payableNow =
+      normalizedOption === 'PAY_LATER'
+        ? 0
+        : normalizedOption === 'ADVANCE_50'
+          ? Math.round(totalAmount * 0.5)
+          : totalAmount;
+
+    const dueLabel =
+      PAYMENT_OPTION_LABELS[normalizedOption] ||
+      normalizedOption.replace(/_/g, ' ').toLowerCase();
+
+    return {
+      nightlyPrice,
+      safeNights,
+      safeAdults,
+      safeChildren,
+      safePets,
+      safePetFee,
+      roomSubtotal,
+      petSubtotal,
+      totalAmount,
+      payableNow,
+      dueLabel,
+    };
+  }, [room, nights, adults, childrenCount, pets, petFeePerNight, paymentOption]);
+
   return (
-    <div className="sticky top-24 rounded-2xl border border-base-300 bg-base-200/60 p-6 shadow-sm">
-      <div className="flex gap-4 border-b border-base-300/70 pb-4">
-        <img
-          src={stay.image}
-          alt={stay.title}
-          className="h-20 w-24 shrink-0 rounded-xl object-cover"
-        />
-        <div>
-          <span className="badge badge-primary badge-outline badge-xs mb-1">
-            {stay.type}
+    <div className="space-y-3 rounded-2xl border border-base-300 bg-base-100 p-5 text-sm shadow-xs">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-base font-bold tracking-tight">Fare Summary</h3>
+        {breakdown.nightlyPrice <= 0 && (
+          <span className="badge badge-warning badge-outline badge-xs">
+            Rate pending
           </span>
-          <h3 className="font-semibold leading-snug">{stay.title}</h3>
-          <p className="mt-1 flex items-center gap-1 text-xs text-base-content/70">
-            <MapPin className="h-3.5 w-3.5 text-primary" />
-            {stay.location}
-          </p>
-          <p className="mt-1 text-[11px] font-medium text-base-content/70">
-            {guestsSummary}
-          </p>
-        </div>
-      </div>
-
-      <div className="mt-4 space-y-2.5 border-b border-base-300/70 pb-4 text-sm">
-        <div className="flex justify-between">
-          <span className="text-base-content/75">
-            ${stay.price} × {nights} {nights > 1 ? 'nights' : 'night'}
-          </span>
-          <span className="font-medium">${subtotal}</span>
-        </div>
-
-        {petFee > 0 && (
-          <div className="flex justify-between">
-            <span className="text-base-content/75">
-              Pet fee ({petsCount} × ${petFeePerNight} × {nights}n)
-            </span>
-            <span className="font-medium">${petFee}</span>
-          </div>
         )}
-
-        <div className="flex justify-between">
-          <span className="text-base-content/75">Service & taxes (5%)</span>
-          <span className="font-medium">${serviceFee}</span>
-        </div>
-
-        <div className="flex justify-between pt-1 font-semibold">
-          <span>Total Amount</span>
-          <span>${totalAmount}</span>
-        </div>
       </div>
 
-      <div className="mt-4 space-y-2 rounded-xl border border-base-300/80 bg-base-100 p-4 text-sm">
-        <div className="flex justify-between">
-          <span className="text-base-content/70">Method</span>
-          <span className="font-semibold capitalize">
-            {paymentMethod.replace('-', ' ')}
+      <div className="flex justify-between text-xs sm:text-sm">
+        <span className="text-base-content/80">
+          {formatMoney(breakdown.nightlyPrice)} × {breakdown.safeNights}{' '}
+          {breakdown.safeNights === 1 ? 'night' : 'nights'}
+        </span>
+        <span className="font-medium">{formatMoney(breakdown.roomSubtotal)}</span>
+      </div>
+
+      {breakdown.safePets > 0 && (
+        <div className="flex justify-between text-xs sm:text-sm">
+          <span className="text-base-content/80">
+            Pet fee ({breakdown.safePets} × {formatMoney(breakdown.safePetFee)} ×{' '}
+            {breakdown.safeNights}n)
           </span>
+          <span className="font-medium">{formatMoney(breakdown.petSubtotal)}</span>
         </div>
-        <div className="flex justify-between">
-          <span className="text-base-content/70">Pay Now</span>
-          <span className="font-bold text-primary">${paidAmount}</span>
-        </div>
-        <div className="flex justify-between border-t border-base-300/70 pt-2">
-          <span className="text-base-content/70">Due at Check-in</span>
-          <span className="font-semibold text-base-content">${dueAmount}</span>
-        </div>
-      </div>
+      )}
 
-      <button
-        type="submit"
-        disabled={isPending}
-        className="btn btn-primary mt-6 w-full font-semibold"
-      >
-        {isPending
-          ? 'Confirming...'
-          : isPayLater
-            ? 'Confirm Booking (Pay at Location)'
-            : `Pay $${paidAmount} & Confirm Stay`}
-      </button>
-
-      <div className="mt-4 flex items-start gap-2 rounded-xl bg-base-100 p-3 text-xs text-base-content/70">
-        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+      <div className="flex justify-between text-xs text-base-content/70">
+        <span>Guests</span>
         <span>
-          Free cancellation or date changes up to 24 hours before check-in.
+          {breakdown.safeAdults} adult(s)
+          {breakdown.safeChildren > 0 ? `, ${breakdown.safeChildren} child(ren)` : ''}
         </span>
       </div>
-      <div className="mt-2 flex items-center justify-center gap-1.5 text-xs text-success">
-        <CheckCircle2 className="h-3.5 w-3.5" />
-        <span>Instant digital confirmation</span>
+
+      <div className="flex justify-between border-t border-base-300 pt-3 text-base font-bold">
+        <span>Total</span>
+        <span className="text-primary">{formatMoney(breakdown.totalAmount)}</span>
+      </div>
+
+      <div className="flex justify-between text-xs text-base-content/75">
+        <span>Due today ({breakdown.dueLabel})</span>
+        <span className="font-semibold">{formatMoney(breakdown.payableNow)}</span>
       </div>
     </div>
   );
-};
-
-export default BookingSummary;
+}

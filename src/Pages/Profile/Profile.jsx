@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, MotionConfig } from 'framer-motion';
 import {
@@ -23,6 +23,8 @@ import { useWishlist } from '../../hooks/useWishlist';
 import ProfileEditForm from './ProfileEditForm';
 
 const STAFF_ROLES = ['admin', 'manager', 'receptionist', 'room-keeper'];
+const WISHLIST_PATH = '/wishlist';
+const ITEMS_PER_PAGE = 5;
 
 const roleMetaMap = {
   admin: { label: 'Admin', badge: 'badge-error', access: 'Full access (Bookings, Rooms, Staff & Roles)' },
@@ -32,10 +34,26 @@ const roleMetaMap = {
   guest: { label: 'Guest', badge: 'badge-ghost', access: 'Book stays, manage wishlist & reviews' },
 };
 
+const normalizeStatus = (status) => {
+  const s = String(status || 'PENDING').toUpperCase();
+  if (s === 'REJECT') return 'REJECTED';
+  return s;
+};
+
 const Profile = () => {
   const { user, logout, updateProfile } = useAuth();
-  const { data: bookings = [] } = useBookings();
+  const { data: bookingsData, isLoading: bookingsLoading } = useBookings();
   const { wishlist = [], removeFromWishlist } = useWishlist();
+
+  const bookings = useMemo(() => {
+    if (Array.isArray(bookingsData)) return bookingsData;
+    if (Array.isArray(bookingsData?.items)) return bookingsData.items;
+    if (Array.isArray(bookingsData?.bookings)) return bookingsData.bookings;
+    if (Array.isArray(bookingsData?.data)) return bookingsData.data;
+    if (Array.isArray(bookingsData?.data?.items)) return bookingsData.data.items;
+    if (Array.isArray(bookingsData?.data?.bookings)) return bookingsData.data.bookings;
+    return [];
+  }, [bookingsData]);
 
   const userRole = (user?.role || 'guest').toLowerCase();
   const isStaff = STAFF_ROLES.includes(userRole);
@@ -48,11 +66,13 @@ const Profile = () => {
   const locationText = [user?.city, user?.country].filter(Boolean).join(', ') || user?.location || '';
 
   const [activeTab, setActiveTab] = useState('overview');
+  const [bookingFilter, setBookingFilter] = useState('ALL');
+  const [currentPage, setCurrentPage] = useState(1);
   const [isEditing, setIsEditing] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
-  const [toast, setToast] = useState(null); // { type: 'success' | 'error', message: string }
+  const [toast, setToast] = useState(null);
 
   const showToast = (type, message) => {
     setToast({ type, message });
@@ -68,11 +88,51 @@ const Profile = () => {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const confirmedCount = bookings.filter((b) => b.status === 'Confirmed').length;
-  const cancelledCount = bookings.filter((b) => b.status === 'Cancelled').length;
-  const totalSpent = bookings
-    .filter((b) => b.status === 'Confirmed')
-    .reduce((sum, b) => sum + Number(b.totalAmount || 0), 0);
+  // ফিল্টার বা ট্যাব বদলালে পেজ ১-এ রিসেট হবে
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [bookingFilter, activeTab]);
+
+  const confirmedBookings = bookings.filter((b) => {
+    const s = normalizeStatus(b?.status);
+    return s === 'CONFIRMED' || s === 'PAID';
+  });
+  const confirmedCount = confirmedBookings.length;
+
+  const rejectedOrCancelledBookings = bookings.filter((b) => {
+    const s = normalizeStatus(b?.status);
+    return s === 'REJECTED' || s === 'CANCELLED';
+  });
+  const rejectedCount = bookings.filter((b) => normalizeStatus(b?.status) === 'REJECTED').length;
+  const cancelledCount = bookings.filter((b) => normalizeStatus(b?.status) === 'CANCELLED').length;
+
+  const totalSpent = confirmedBookings.reduce(
+    (sum, b) => sum + Number(b?.totalAmount ?? b?.totalPrice ?? 0),
+    0
+  );
+
+  const filteredBookings = useMemo(() => {
+    if (bookingFilter === 'CONFIRMED') {
+      return bookings.filter((b) => {
+        const s = normalizeStatus(b?.status);
+        return s === 'CONFIRMED' || s === 'PAID';
+      });
+    }
+    if (bookingFilter === 'PENDING') {
+      return bookings.filter((b) => normalizeStatus(b?.status) === 'PENDING');
+    }
+    if (bookingFilter === 'REJECTED_CANCELLED') {
+      return rejectedOrCancelledBookings;
+    }
+    return bookings;
+  }, [bookings, bookingFilter, rejectedOrCancelledBookings]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredBookings.length / ITEMS_PER_PAGE));
+
+  const paginatedBookings = useMemo(() => {
+    const start = (currentPage - 1) * ITEMS_PER_PAGE;
+    return filteredBookings.slice(start, start + ITEMS_PER_PAGE);
+  }, [filteredBookings, currentPage]);
 
   const handleFormError = (message) => {
     setErrorMsg(message || '');
@@ -82,11 +142,17 @@ const Profile = () => {
   };
 
   const handleSaveProfile = async (payload, avatarFile) => {
-    await updateProfile(payload, avatarFile);
-    setIsEditing(false);
-    setErrorMsg('');
-    setSuccessMsg('Profile updated successfully!');
-    showToast('success', 'Profile updated successfully!');
+    try {
+      await updateProfile(payload, avatarFile);
+      setIsEditing(false);
+      setErrorMsg('');
+      setSuccessMsg('Profile updated successfully!');
+      showToast('success', 'Profile updated successfully!');
+    } catch (err) {
+      const msg = err?.message || 'Failed to update profile.';
+      setErrorMsg(msg);
+      showToast('error', msg);
+    }
   };
 
   const handleLogout = async () => {
@@ -160,7 +226,7 @@ const Profile = () => {
               </Link>
             ) : (
               <Link
-                to="/saved"
+                to={WISHLIST_PATH}
                 className="btn btn-outline btn-sm gap-1.5 rounded-xl border-base-300 font-semibold"
               >
                 <Heart className="h-3.5 w-3.5 fill-rose-500 text-rose-500" />
@@ -222,7 +288,7 @@ const Profile = () => {
           </div>
 
           <Link
-            to={isStaff ? '/admin' : '/saved'}
+            to={isStaff ? '/admin' : WISHLIST_PATH}
             className="rounded-2xl border border-base-300 bg-base-200/40 p-5 transition hover:border-primary/50 hover:bg-base-200/70"
           >
             <div className="flex items-center justify-between">
@@ -243,16 +309,25 @@ const Profile = () => {
             </p>
           </Link>
 
-          <div className="rounded-2xl border border-base-300 bg-base-200/40 p-5">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('recent');
+              setBookingFilter('REJECTED_CANCELLED');
+            }}
+            className="rounded-2xl border border-base-300 bg-base-200/40 p-5 text-left transition hover:border-error/50 hover:bg-base-200/70"
+          >
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
-                Cancelled
+                Rejected / Cancelled
               </span>
               <XCircle className="h-5 w-5 text-error" />
             </div>
-            <p className="mt-2 text-3xl font-bold">{cancelledCount}</p>
-            <p className="mt-0.5 text-xs text-base-content/65">Past cancellations</p>
-          </div>
+            <p className="mt-2 text-3xl font-bold">{rejectedOrCancelledBookings.length}</p>
+            <p className="mt-0.5 text-xs text-base-content/65">
+              {rejectedCount} rejected • {cancelledCount} cancelled
+            </p>
+          </button>
 
           <div className="rounded-2xl border border-base-300 bg-base-200/40 p-5">
             <div className="flex items-center justify-between">
@@ -349,54 +424,152 @@ const Profile = () => {
               )}
             </div>
           ) : activeTab === 'recent' ? (
-            <div className="space-y-3">
-              {bookings.length === 0 ? (
+            <div className="space-y-4">
+              {/* Filter Buttons */}
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { id: 'ALL', label: `All (${bookings.length})` },
+                  { id: 'CONFIRMED', label: `Confirmed (${confirmedCount})` },
+                  {
+                    id: 'PENDING',
+                    label: `Pending (${
+                      bookings.filter((b) => normalizeStatus(b?.status) === 'PENDING').length
+                    })`,
+                  },
+                  {
+                    id: 'REJECTED_CANCELLED',
+                    label: `Rejected / Cancelled (${rejectedOrCancelledBookings.length})`,
+                  },
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setBookingFilter(f.id)}
+                    className={`btn btn-xs rounded-lg ${
+                      bookingFilter === f.id ? 'btn-secondary' : 'btn-outline border-base-300'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              {bookingsLoading ? (
+                <div className="rounded-2xl border border-base-300 bg-base-200/30 p-8 text-center text-sm text-base-content/70">
+                  Loading bookings...
+                </div>
+              ) : filteredBookings.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-base-300 bg-base-200/30 p-8 text-center">
-                  <p className="text-sm text-base-content/70">No bookings found yet.</p>
+                  <p className="text-sm text-base-content/70">No bookings in this filter.</p>
                   <Link to="/rooms" className="btn btn-primary btn-sm mt-4">
                     Explore Rooms
                   </Link>
                 </div>
               ) : (
-                bookings.slice(0, 5).map((booking) => (
-                  <div
-                    key={booking.id}
-                    className="flex flex-col justify-between gap-3 rounded-2xl border border-base-300 bg-base-200/40 p-4 sm:flex-row sm:items-center"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs text-base-content/60">
-                          #{booking.id}
-                        </span>
-                        <span
-                          className={`badge badge-xs font-semibold ${
-                            booking.status === 'Cancelled'
-                              ? 'badge-error badge-outline'
-                              : 'badge-success'
-                          }`}
+                <>
+                  <div className="space-y-3">
+                    {paginatedBookings.map((booking) => {
+                      const bookingId = booking?.id || booking?._id;
+                      const status = normalizeStatus(booking?.status);
+                      const total = Number(booking?.totalAmount ?? booking?.totalPrice ?? 0);
+                      const roomTitle =
+                        booking?.roomTitle ||
+                        booking?.room?.title ||
+                        `Room #${booking?.room?.roomNumber || ''}`;
+                      const checkIn = String(booking?.checkInDate || booking?.checkIn || '').slice(0, 10);
+                      const checkOut = String(booking?.checkOutDate || booking?.checkOut || '').slice(0, 10);
+                      const rejectReason =
+                        booking?.rejectReason || booking?.rejectionReason || booking?.reason || '';
+
+                      return (
+                        <div
+                          key={bookingId}
+                          className="flex flex-col justify-between gap-3 rounded-2xl border border-base-300 bg-base-200/40 p-4 sm:flex-row sm:items-center"
                         >
-                          {booking.status}
-                        </span>
-                      </div>
-                      <h3 className="mt-1 font-semibold">{booking.roomTitle}</h3>
-                      <p className="mt-0.5 flex items-center gap-1 text-xs text-base-content/70">
-                        <Calendar className="h-3.5 w-3.5 text-primary" />
-                        {booking.checkIn} → {booking.checkOut}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-4">
-                      <span className="text-lg font-bold text-primary">
-                        ${booking.totalAmount}
-                      </span>
-                      <Link
-                        to={isStaff ? '/admin' : '/my-bookings'}
-                        className="btn btn-ghost btn-xs border border-base-300 gap-1"
-                      >
-                        Manage <ArrowRight className="h-3 w-3" />
-                      </Link>
-                    </div>
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-xs text-base-content/60">
+                                #{String(bookingId || '').slice(-8).toUpperCase()}
+                              </span>
+                              <span
+                                className={`badge badge-xs font-semibold ${
+                                  status === 'REJECTED' || status === 'CANCELLED'
+                                    ? 'badge-error badge-outline'
+                                    : status === 'CONFIRMED' || status === 'PAID'
+                                      ? 'badge-success'
+                                      : 'badge-warning'
+                                }`}
+                              >
+                                {status}
+                              </span>
+                            </div>
+                            <h3 className="mt-1 font-semibold">{roomTitle}</h3>
+                            <p className="mt-0.5 flex items-center gap-1 text-xs text-base-content/70">
+                              <Calendar className="h-3.5 w-3.5 text-primary" />
+                              {checkIn} → {checkOut}
+                            </p>
+                            {(status === 'REJECTED' || status === 'CANCELLED') && rejectReason && (
+                              <p className="mt-1 text-xs font-medium text-error">
+                                Reason: {rejectReason}
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-4">
+                            <span className="text-lg font-bold text-primary">
+                              ${total}
+                            </span>
+                            <Link
+                              to={isStaff ? '/admin' : '/my-bookings'}
+                              className="btn btn-ghost btn-xs gap-1 border border-base-300"
+                            >
+                              Manage <ArrowRight className="h-3 w-3" />
+                            </Link>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                ))
+
+                  {/* Pagination Controls */}
+                  {totalPages > 1 && (
+                    <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-base-300 pt-4">
+                      <p className="text-xs text-base-content/65">
+                        Page <span className="font-semibold">{currentPage}</span> of{' '}
+                        <span className="font-semibold">{totalPages}</span> ({filteredBookings.length} bookings)
+                      </p>
+                      <div className="join">
+                        <button
+                          type="button"
+                          disabled={currentPage === 1}
+                          onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                          className="join-item btn btn-xs sm:btn-sm btn-outline"
+                        >
+                          Prev
+                        </button>
+                        {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((page) => (
+                          <button
+                            key={page}
+                            type="button"
+                            onClick={() => setCurrentPage(page)}
+                            className={`join-item btn btn-xs sm:btn-sm ${
+                              currentPage === page ? 'btn-primary' : 'btn-outline'
+                            }`}
+                          >
+                            {page}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          disabled={currentPage === totalPages}
+                          onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                          className="join-item btn btn-xs sm:btn-sm btn-outline"
+                        >
+                          Next
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           ) : (
@@ -409,42 +582,46 @@ const Profile = () => {
                   </Link>
                 </div>
               ) : (
-                wishlist.map((stay) => (
-                  <div
-                    key={stay.id}
-                    className="flex flex-col justify-between gap-3 rounded-2xl border border-base-300 bg-base-200/40 p-4 sm:flex-row sm:items-center"
-                  >
-                    <div className="flex items-center gap-3.5">
-                      {stay.image && (
-                        <img
-                          src={stay.image}
-                          alt={stay.title}
-                          className="h-14 w-20 rounded-xl object-cover"
-                        />
-                      )}
-                      <div>
-                        <h3 className="font-semibold">{stay.title}</h3>
-                        <p className="text-xs text-base-content/65">
-                          {stay.location} •{' '}
-                          <span className="font-semibold text-primary">${stay.price}/night</span>
-                        </p>
+                wishlist.map((stay) => {
+                  const stayId = stay?.id || stay?._id;
+                  const price = Number(stay?.price ?? stay?.pricePerNight ?? stay?.basePrice ?? 0);
+                  return (
+                    <div
+                      key={stayId}
+                      className="flex flex-col justify-between gap-3 rounded-2xl border border-base-300 bg-base-200/40 p-4 sm:flex-row sm:items-center"
+                    >
+                      <div className="flex items-center gap-3.5">
+                        {stay?.image && (
+                          <img
+                            src={stay.image}
+                            alt={stay.title}
+                            className="h-14 w-20 rounded-xl object-cover"
+                          />
+                        )}
+                        <div>
+                          <h3 className="font-semibold">{stay?.title}</h3>
+                          <p className="text-xs text-base-content/65">
+                            {stay?.location} •{' '}
+                            <span className="font-semibold text-primary">${price}/night</span>
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Link to={`/rooms/${stayId}`} className="btn btn-primary btn-xs">
+                          Book Now
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => removeFromWishlist(stayId)}
+                          className="btn btn-ghost btn-xs text-error"
+                          title="Remove from wishlist"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <Link to={`/rooms/${stay.id}`} className="btn btn-primary btn-xs">
-                        Book Now
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => removeFromWishlist(stay.id)}
-                        className="btn btn-ghost btn-xs text-error"
-                        title="Remove from wishlist"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           )}

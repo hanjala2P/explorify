@@ -1,183 +1,134 @@
 import React from 'react';
-import { CreditCard, Smartphone, Banknote, Wallet } from 'lucide-react';
+import { CreditCard, Smartphone, Wallet } from 'lucide-react';
 
-const paymentMethods = [
+const PAYMENT_METHODS = [
   {
-    id: 'stripe',
-    label: 'Stripe (Card)',
-    subtitle: 'Visa, MasterCard, Debit/Credit',
+    id: 'STRIPE',
+    title: 'Stripe',
+    subtitle: 'Hosted Checkout (Card / Apple Pay / Google Pay)',
     icon: CreditCard,
-    accent: 'text-indigo-500',
   },
   {
-    id: 'bkash',
-    label: 'bKash',
-    subtitle: 'Mobile banking payment',
+    id: 'MOBILE_BANKING',
+    title: 'Mobile Banking',
+    subtitle: 'bKash, Nagad, Rocket via SSLCommerz',
     icon: Smartphone,
-    accent: 'text-pink-500',
   },
   {
-    id: 'nagad',
-    label: 'Nagad',
-    subtitle: 'Instant digital wallet',
+    id: 'CASH',
+    title: 'Hand Cash',
+    subtitle: 'Pay at property during check-in',
     icon: Wallet,
-    accent: 'text-orange-500',
-  },
-  {
-    id: 'pay-later',
-    label: 'Pay Later (Hand Cash)',
-    subtitle: 'Pay at the hotel/hostel location on check-in',
-    icon: Banknote,
-    accent: 'text-emerald-500',
   },
 ];
 
-const BillingPayment = ({
+export default function BillingPayment({
+  paymentOption,
+  onPaymentOptionChange,
   paymentMethod,
-  setPaymentMethod,
-  paymentPlan,
-  setPaymentPlan,
-  accountNumber,
-  setAccountNumber,
-  transactionId,
-  setTransactionId,
-  totalAmount,
-  stayLocation,
-}) => {
-  const isPayLater = paymentMethod === 'pay-later';
+  onPaymentMethodChange,
+  payableNow,
+}) {
+  const isCash = paymentMethod === 'CASH';
 
   return (
-    <div className="rounded-2xl border border-base-300 bg-base-200/45 p-6">
-      <h2 className="text-lg font-semibold">3. Billing & payment method</h2>
-      <p className="mt-1 text-xs text-base-content/70">
-        Pay online with Stripe, bKash, or Nagad — or select Pay Later to pay in hand cash at the location.
-      </p>
+    <div className="space-y-5 rounded-2xl border border-base-300 bg-base-100 p-5 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-base font-bold">Payment Method</h2>
+          <p className="text-xs text-base-content/70">
+            Select how you want to complete your reservation
+          </p>
+        </div>
+        <span className="badge badge-primary badge-outline font-semibold">
+          {isCash ? 'Pay at Check-in' : `Payable: $${Number(payableNow || 0).toFixed(2)}`}
+        </span>
+      </div>
 
-      {/* Payment Method Grid */}
-      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {paymentMethods.map((method) => {
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {PAYMENT_METHODS.map((method) => {
           const Icon = method.icon;
           const active = paymentMethod === method.id;
+
           return (
             <button
               key={method.id}
               type="button"
-              onClick={() => setPaymentMethod(method.id)}
-              className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${
+              onClick={() => {
+                onPaymentMethodChange(method.id);
+                if (method.id === 'CASH') {
+                  onPaymentOptionChange('PAY_LATER');
+                } else if (paymentOption === 'PAY_LATER') {
+                  onPaymentOptionChange('FULL');
+                }
+              }}
+              className={`flex flex-col items-start gap-2 rounded-xl border p-4 text-left transition ${
                 active
-                  ? 'border-primary bg-primary/10 ring-1 ring-primary/40'
-                  : 'border-base-300 bg-base-100 hover:border-primary/40'
+                  ? 'border-primary bg-primary/5 ring-2 ring-primary/20'
+                  : 'border-base-300 bg-base-100 hover:border-base-content/30'
               }`}
             >
-              <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${method.accent}`} />
+              <div className="flex w-full items-center justify-between">
+                <Icon className={`h-5 w-5 ${active ? 'text-primary' : 'text-base-content/70'}`} />
+                <span
+                  className={`h-3.5 w-3.5 rounded-full border ${
+                    active ? 'border-4 border-primary' : 'border-base-content/30'
+                  }`}
+                />
+              </div>
               <div>
-                <p className="text-sm font-semibold">{method.label}</p>
-                <p className="text-[11px] text-base-content/65">{method.subtitle}</p>
+                <p className="text-sm font-bold">{method.title}</p>
+                <p className="mt-0.5 text-[11px] leading-snug text-base-content/65">
+                  {method.subtitle}
+                </p>
               </div>
             </button>
           );
         })}
       </div>
 
-      {/* Payment Plan (Only for Online Payments) */}
-      {!isPayLater && (
-        <div className="mt-5 rounded-xl border border-base-300/80 bg-base-100 p-4">
-          <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-base-content/70">
-            Choose Payment Plan
+      {!isCash && (
+        <div className="space-y-2 pt-1">
+          <p className="text-xs font-semibold uppercase tracking-wider text-base-content/70">
+            Payment Option
           </p>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <button
-              type="button"
-              onClick={() => setPaymentPlan('full')}
-              className={`btn btn-sm justify-between rounded-xl ${
-                paymentPlan === 'full' ? 'btn-primary' : 'btn-ghost border border-base-300'
+            <label
+              className={`flex cursor-pointer items-center gap-2.5 rounded-xl border p-3 text-sm ${
+                paymentOption === 'FULL'
+                  ? 'border-primary bg-primary/5 font-semibold'
+                  : 'border-base-300'
               }`}
             >
+              <input
+                type="radio"
+                name="paymentOption"
+                className="radio radio-primary radio-sm"
+                checked={paymentOption === 'FULL'}
+                onChange={() => onPaymentOptionChange('FULL')}
+              />
               <span>Full Payment (100%)</span>
-              <span>${totalAmount}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setPaymentPlan('half')}
-              className={`btn btn-sm justify-between rounded-xl ${
-                paymentPlan === 'half' ? 'btn-primary' : 'btn-ghost border border-base-300'
+            </label>
+
+            <label
+              className={`flex cursor-pointer items-center gap-2.5 rounded-xl border p-3 text-sm ${
+                paymentOption === 'ADVANCE_50'
+                  ? 'border-primary bg-primary/5 font-semibold'
+                  : 'border-base-300'
               }`}
             >
-              <span>Half Payment (50%)</span>
-              <span>${Math.ceil(totalAmount / 2)}</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Contextual Payment Inputs */}
-      {isPayLater ? (
-        <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs text-base-content/85">
-          <p className="font-semibold text-emerald-600 dark:text-emerald-400">
-            Hand Cash / Pay at Location Selected
-          </p>
-          <p className="mt-1">
-            No online payment is required right now. Your room will be reserved and you can pay{' '}
-            <span className="font-bold">${totalAmount}</span> in cash upon arrival at{' '}
-            <span className="font-semibold">{stayLocation}</span>.
-          </p>
-        </div>
-      ) : paymentMethod === 'stripe' ? (
-        <div className="mt-4 space-y-3 rounded-xl border border-base-300/80 bg-base-100 p-4">
-          <p className="text-xs font-semibold text-base-content/75">
-            Stripe Card Details (Demo Mode)
-          </p>
-          <input
-            type="text"
-            value={accountNumber}
-            onChange={(e) => setAccountNumber(e.target.value)}
-            placeholder="Card Number (e.g. 4242 •••• •••• 4242)"
-            className="input input-bordered input-sm w-full bg-base-200/40 text-sm"
-          />
-          <div className="grid grid-cols-2 gap-3">
-            <input
-              type="text"
-              placeholder="MM / YY"
-              className="input input-bordered input-sm w-full bg-base-200/40 text-sm"
-            />
-            <input
-              type="text"
-              placeholder="CVC"
-              className="input input-bordered input-sm w-full bg-base-200/40 text-sm"
-            />
-          </div>
-        </div>
-      ) : (
-        <div className="mt-4 grid grid-cols-1 gap-3 rounded-xl border border-base-300/80 bg-base-100 p-4 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-base-content/75">
-              {paymentMethod === 'bkash' ? 'bKash' : 'Nagad'} Number *
+              <input
+                type="radio"
+                name="paymentOption"
+                className="radio radio-primary radio-sm"
+                checked={paymentOption === 'ADVANCE_50'}
+                onChange={() => onPaymentOptionChange('ADVANCE_50')}
+              />
+              <span>Advance Payment (50%)</span>
             </label>
-            <input
-              type="tel"
-              value={accountNumber}
-              onChange={(e) => setAccountNumber(e.target.value)}
-              placeholder="01XXXXXXXXX"
-              className="input input-bordered input-sm w-full bg-base-200/40 text-sm"
-              required
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-base-content/75">
-              Transaction ID (Optional)
-            </label>
-            <input
-              type="text"
-              value={transactionId}
-              onChange={(e) => setTransactionId(e.target.value)}
-              placeholder="e.g. TXN8H9K2L"
-              className="input input-bordered input-sm w-full bg-base-200/40 text-sm"
-            />
           </div>
         </div>
       )}
     </div>
   );
-};
-
-export default BillingPayment;
+}

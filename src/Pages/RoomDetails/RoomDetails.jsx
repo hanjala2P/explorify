@@ -112,6 +112,7 @@ const RoomDetails = () => {
   const [checkInDate, setCheckInDate] = useState('');
   const [checkOutDate, setCheckOutDate] = useState('');
   const [guestCount, setGuestCount] = useState('2 Guests');
+  const [bookingError, setBookingError] = useState('');
 
   const stayId = stay?.id ?? stay?._id ?? id;
   const maxGuests =
@@ -121,6 +122,10 @@ const RoomDetails = () => {
       stay?.category?.maxGuests,
       stay?.roomCategory?.maxGuests
     ) || 2;
+  const guestOptions = Array.from(
+    { length: Math.max(4, maxGuests) },
+    (_, idx) => `${idx + 1} ${idx === 0 ? 'Guest' : 'Guests'}`
+  );
   const stayPrice = getPositiveNumber(
     stay?.price,
     stay?.basePrice,
@@ -157,15 +162,40 @@ const RoomDetails = () => {
 
   const handleProceedBooking = (e) => {
     e.preventDefault();
+    setBookingError('');
     if (!stay) return;
 
+    if (checkInDate && checkOutDate && checkOutDate <= checkInDate) {
+      setBookingError('Check-out date must be after check-in date.');
+      return;
+    }
+
+    const normalizedStay = {
+      ...stay,
+      id: stayId,
+      _id: stayId,
+      price: stayPrice,
+      pricePerNight: stayPrice,
+      location: stayLocation,
+      image: stayImage,
+    };
+
     const params = new URLSearchParams();
-    params.set('roomId', stayId);
+    params.set('roomId', String(stayId));
     if (checkInDate) params.set('checkIn', checkInDate);
     if (checkOutDate) params.set('checkOut', checkOutDate);
     params.set('guests', guestCount);
 
-    navigate(`/booking?${params.toString()}`);
+    navigate(`/booking?${params.toString()}`, {
+      state: {
+        roomId: stayId,
+        room: normalizedStay,
+        price: stayPrice,
+        checkIn: checkInDate,
+        checkOut: checkOutDate,
+        guests: guestCount,
+      },
+    });
   };
 
   if (isLoading) {
@@ -368,7 +398,14 @@ const RoomDetails = () => {
                   <input
                     type="date"
                     value={checkInDate}
-                    onChange={(e) => setCheckInDate(e.target.value)}
+                    onChange={(e) => {
+                      const nextIn = e.target.value;
+                      setCheckInDate(nextIn);
+                      setBookingError('');
+                      if (checkOutDate && nextIn && checkOutDate <= nextIn) {
+                        setCheckOutDate('');
+                      }
+                    }}
                     className="input input-bordered w-full bg-base-100 text-sm"
                   />
                 </div>
@@ -380,8 +417,12 @@ const RoomDetails = () => {
                   </label>
                   <input
                     type="date"
+                    min={checkInDate || undefined}
                     value={checkOutDate}
-                    onChange={(e) => setCheckOutDate(e.target.value)}
+                    onChange={(e) => {
+                      setCheckOutDate(e.target.value);
+                      setBookingError('');
+                    }}
                     className="input input-bordered w-full bg-base-100 text-sm"
                   />
                 </div>
@@ -396,15 +437,19 @@ const RoomDetails = () => {
                     onChange={(e) => setGuestCount(e.target.value)}
                     className="select select-bordered w-full bg-base-100 text-sm"
                   >
-                    <option value="1 Guest">1 Guest</option>
-                    <option value="2 Guests">2 Guests</option>
-                    <option value="3 Guests">3 Guests</option>
-                    <option value="4 Guests">4 Guests</option>
-                    {maxGuests > 4 && (
-                      <option value={`${maxGuests} Guests`}>{maxGuests} Guests</option>
-                    )}
+                    {guestOptions.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
                   </select>
                 </div>
+
+                {bookingError && (
+                  <p className="rounded-lg bg-error/10 px-3 py-2 text-xs font-medium text-error">
+                    {bookingError}
+                  </p>
+                )}
 
                 <button type="submit" className="btn btn-primary w-full font-semibold">
                   Reserve This Stay

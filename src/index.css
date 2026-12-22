@@ -52,8 +52,9 @@
   --color-base-300: #1e293b;
   --color-base-content: #f1f5f9;
 
-  --color-primary: #f59e0b;
-  --color-primary-content: #0f172a;
+  /* Light-এর মতো একই primary রাখতে চাইলে */
+  --color-primary: #d97706;
+  --color-primary-content: #ffffff;
 
   --color-secondary: #3b82f6;
   --color-secondary-content: #ffffff;
@@ -81,6 +82,8 @@
   --radius-box: 0.75rem;
 }
 
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, .dark, .dark *));
+
 @layer base {
   html {
     font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -95,4 +98,3 @@
     -moz-osx-font-smoothing: grayscale;
   }
 }
-@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, .dark, .dark *));

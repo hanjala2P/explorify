@@ -16,9 +16,10 @@ import Register from '../Pages/Auth/Register';
 import ProtectedRoute from './ProtectedRoute';
 import AdminRoute from './AdminRoute';
 import Profile from '../Pages/Profile/Profile';
+import AdminDashboard from '../Pages/Admin/AdminDashboard';
 import Booking from '../Pages/Booking/Booking';
 import MyBookings from '../Pages/MyBookings/MyBookings';
-import AdminDashboard from '../Pages/Admin/AdminDashboard';
+import BookingInvoice from '../Pages/Booking/BookingInvoice';
 
 export const router = createBrowserRouter([
   {
@@ -30,6 +31,7 @@ export const router = createBrowserRouter([
       { path: 'rooms', element: <Rooms /> },
       { path: 'rooms/:id', element: <RoomDetails /> },
       { path: 'saved', element: <SavedStays /> },
+      { path: 'wishlist', element: <SavedStays /> },
 
       // Auth Routes
       { path: 'login', element: <Login /> },
@@ -53,10 +55,26 @@ export const router = createBrowserRouter([
         ),
       },
       {
+        path: 'booking/:roomId',
+        element: (
+          <ProtectedRoute>
+            <Booking />
+          </ProtectedRoute>
+        ),
+      },
+      {
         path: 'my-bookings',
         element: (
           <ProtectedRoute>
             <MyBookings />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'my-bookings/:bookingId/invoice',
+        element: (
+          <ProtectedRoute>
+            <BookingInvoice />
           </ProtectedRoute>
         ),
       },

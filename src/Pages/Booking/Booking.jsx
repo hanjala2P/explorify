@@ -1,464 +1,883 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { motion, MotionConfig } from 'framer-motion';
-import {
-  ArrowLeft,
-  Calendar,
-  Users,
-  User,
-  Mail,
-  Phone,
-  FileText,
-  Baby,
-  PawPrint,
-  AlertTriangle,
-} from 'lucide-react';
-import { useRoomDetails } from '../../hooks/useStays';
-import { useBookings, useCreateBooking } from '../../hooks/useBookings';
-import {
-  findBookingDateConflicts,
-  isValidDateRange,
-  readStoredBookings,
-} from '../../utils/bookingDateConflict';
-import BillingPayment from './BillingPayment';
+import { useNavigate, useParams, useLocation, useSearchParams } from 'react-router-dom';
+import { Calendar, ArrowLeft, XCircle, CheckCircle2, Info } from 'lucide-react';
+import { useRoomDetails } from '../../hooks/useRooms';
+import { useCreateBooking } from '../../hooks/useBookings';
+import { paymentApi } from '../../api/paymentApi';
+
 import BookingSummary from './BookingSummary';
+import BillingPayment from './BillingPayment';
+import GuestDetailsSection from './GuestDetailsSection';
+import PaymentConfirmModal from './PaymentConfirmModal';
 
-const PET_FEE_PER_NIGHT = 10;
-
-const calculateNights = (checkIn, checkOut) => {
-  if (!isValidDateRange(checkIn, checkOut)) return 1;
-  const start = new Date(`${checkIn}T00:00:00Z`);
-  const end = new Date(`${checkOut}T00:00:00Z`);
-  const diffDays = Math.ceil((end - start) / (1000 * 60 * 60 * 24));
-  return diffDays > 0 ? diffDays : 1;
+const getPositivePrice = (...candidates) => {
+  for (const val of candidates) {
+    const num = Number(val);
+    if (Number.isFinite(num) && num > 0) return num;
+  }
+  return 0;
 };
 
-const Booking = () => {
+const calcNights = (checkIn, checkOut) => {
+  if (!checkIn || !checkOut) return 0;
+  const start = new Date(checkIn);
+  const end = new Date(checkOut);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return 0;
+  const diff = Math.ceil((end - start) / (1000 * 60 * 60 * 24));
+  return diff > 0 ? diff : 0;
+};
+
+const parseGuestCount = (rawGuests) => {
+  const num = parseInt(String(rawGuests ?? ''), 10);
+  return Number.isFinite(num) && num > 0 ? num : 1;
+};
+
+const toDateOnly = (raw) => {
+  if (!raw) return '';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return String(raw).slice(0, 10);
+  return d.toISOString().slice(0, 10);
+};
+
+const getBookingRanges = (room) => [
+  ...(Array.isArray(room?.bookedRanges) ? room.bookedRanges : []),
+  ...(Array.isArray(room?.bookedDates) ? room.bookedDates : []),
+  ...(Array.isArray(room?.bookings) ? room.bookings : []),
+];
+
+const findNextAvailableDate = (room, checkIn, checkOut, explicitDate = '') => {
+  if (explicitDate) return toDateOnly(explicitDate);
+
+  const ranges = getBookingRanges(room);
+  const reqStart = new Date(checkIn);
+  const reqEnd = new Date(checkOut);
+  if (Number.isNaN(reqStart.getTime()) || Number.isNaN(reqEnd.getTime())) return '';
+
+  let latestEnd = '';
+
+  for (const r of ranges) {
+    const status = String(r?.status || '').toUpperCase();
+    if (status === 'CANCELLED' || status === 'REJECTED') continue;
+
+    const startRaw = r?.checkInDate || r?.checkIn || r?.startDate || r?.from;
+    const endRaw = r?.checkOutDate || r?.checkOut || r?.endDate || r?.to;
+    if (!startRaw || !endRaw) continue;
+
+    const s = new Date(startRaw);
+    const e = new Date(endRaw);
+    if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) continue;
+
+    if (s < reqEnd && e > reqStart) {
+      const candidate = toDateOnly(e);
+      if (!latestEnd || candidate > latestEnd) {
+        latestEnd = candidate;
+      }
+    }
+  }
+
+  return latestEnd || (checkOut ? toDateOnly(checkOut) : '');
+};
+
+const buildUnavailableToast = (room, checkIn, checkOut, apiMessage = '', explicitDate = '') => {
+  const nextAvailable = findNextAvailableDate(room, checkIn, checkOut, explicitDate);
+  const datePart = nextAvailable
+    ? ` ${nextAvailable} তারিখ থেকে আবার available হবে।`
+    : '';
+  const base =
+    apiMessage && !/already booked/i.test(apiMessage)
+      ? `${apiMessage} — এই রুমটি এখন available নেই।`
+      : 'এই রুমটি already booked (available নেই) নির্বাচিত তারিখের জন্য।';
+
+  return `${base}${datePart} অনুগ্রহ করে অন্য রুম বুক করুন।`;
+};
+
+const readStoredUser = () => {
+  if (typeof window === 'undefined') return null;
+  const keys = [
+    'user',
+    'currentUser',
+    'authUser',
+    'profile',
+    'explorify_user',
+    'auth',
+  ];
+
+  for (const key of keys) {
+    try {
+      const raw = localStorage.getItem(key) || sessionStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      const u =
+        parsed?.data?.user ||
+        parsed?.user ||
+        parsed?.profile ||
+        parsed?.data ||
+        parsed;
+
+      const fullName =
+        u?.fullName ||
+        u?.name ||
+        [u?.firstName, u?.lastName].filter(Boolean).join(' ') ||
+        '';
+      const email = u?.email || '';
+      const phone = u?.phone || u?.phoneNumber || u?.mobile || '';
+
+      if (email || u?.id || u?._id || fullName || phone) {
+        return { name: fullName, email, phone };
+      }
+    } catch {
+      // ignore invalid json
+    }
+  }
+
+  const hasToken = Boolean(
+    localStorage.getItem('accessToken') ||
+      localStorage.getItem('token') ||
+      sessionStorage.getItem('accessToken')
+  );
+  return hasToken ? { name: '', email: '', phone: '' } : null;
+};
+
+const buildInvoiceQrValue = ({
+  bookingId,
+  bookingCode,
+  invoiceNo,
+  totalAmount,
+  paidAmount,
+  method,
+  paymentStatus,
+}) =>
+  JSON.stringify({
+    app: 'Explorify',
+    bookingId: bookingId || '',
+    bookingCode: bookingCode || '',
+    invoiceNo: invoiceNo || '',
+    total: Number(totalAmount || 0),
+    paid: Number(paidAmount || 0),
+    method: method || 'CASH',
+    paymentStatus: paymentStatus || 'PENDING',
+  });
+
+export default function Booking({ currentUser: propUser }) {
+  const { roomId: paramId } = useParams();
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
 
-  const roomId = searchParams.get('roomId') || 'deluxe-king-suite';
-  const { data: stay, isLoading, isError } = useRoomDetails(roomId);
-  const { data: queryBookings = [] } = useBookings();
-  const { mutateAsync: createBooking, isPending } = useCreateBooking();
+  const state = location.state || {};
+  const storedUser = useMemo(() => readStoredUser(), []);
+  const currentUser = useMemo(() => {
+    if (!propUser) return storedUser;
+    return {
+      name:
+        propUser.fullName ||
+        propUser.name ||
+        [propUser.firstName, propUser.lastName].filter(Boolean).join(' ') ||
+        storedUser?.name ||
+        '',
+      email: propUser.email || storedUser?.email || '',
+      phone: propUser.phone || propUser.phoneNumber || storedUser?.phone || '',
+    };
+  }, [propUser, storedUser]);
 
-  const [checkIn, setCheckIn] = useState(searchParams.get('checkIn') || '');
-  const [checkOut, setCheckOut] = useState(searchParams.get('checkOut') || '');
-  const [adults, setAdults] = useState(2);
+  const roomId =
+    paramId ||
+    searchParams.get('roomId') ||
+    state.roomId ||
+    state.room?._id ||
+    state.room?.id ||
+    '';
+
+  const { data: fetchedRoom, isLoading } = useRoomDetails(roomId);
+
+  const room = useMemo(() => {
+    const base = state.room || fetchedRoom || null;
+    const price = getPositivePrice(
+      base?.price,
+      base?.pricePerNight,
+      base?.basePrice,
+      base?.category?.basePrice,
+      base?.roomCategory?.basePrice,
+      fetchedRoom?.price,
+      fetchedRoom?.pricePerNight,
+      fetchedRoom?.basePrice,
+      fetchedRoom?.category?.basePrice,
+      state.price,
+      state.nightlyPrice
+    );
+
+    if (!base && !price) return null;
+
+    return {
+      ...(fetchedRoom || {}),
+      ...(base || {}),
+      price,
+      pricePerNight: price,
+      basePrice: price,
+    };
+  }, [state.room, state.price, state.nightlyPrice, fetchedRoom]);
+
+  const createBookingMutation = useCreateBooking();
+
+  const initialCheckIn = state.checkIn || searchParams.get('checkIn') || '';
+  const initialCheckOut = state.checkOut || searchParams.get('checkOut') || '';
+  const initialGuests = parseGuestCount(
+    state.guests ?? searchParams.get('guests') ?? 1
+  );
+
+  const [checkIn, setCheckIn] = useState(initialCheckIn);
+  const [checkOut, setCheckOut] = useState(initialCheckOut);
+  const [adults, setAdults] = useState(initialGuests);
   const [childrenCount, setChildrenCount] = useState(0);
-  const [petsCount, setPetsCount] = useState(0);
+  const [pets, setPets] = useState(0);
 
-  const [guestName, setGuestName] = useState('');
-  const [guestEmail, setGuestEmail] = useState('');
-  const [guestPhone, setGuestPhone] = useState('');
-  const [specialRequest, setSpecialRequest] = useState('');
+  const [primaryGuest, setPrimaryGuest] = useState(() => ({
+    name: currentUser?.name || '',
+    email: currentUser?.email || '',
+    phone: currentUser?.phone || '',
+  }));
+  const [extraAdults, setExtraAdults] = useState(() =>
+    Array.from({ length: Math.max(0, initialGuests - 1) }, () => ({
+      fullName: '',
+      phone: '',
+      idType: 'NID',
+      idNumber: '',
+    }))
+  );
+  const [childGuests, setChildGuests] = useState([]);
 
-  const [paymentMethod, setPaymentMethod] = useState('bkash');
-  const [paymentPlan, setPaymentPlan] = useState('full');
-  const [accountNumber, setAccountNumber] = useState('');
-  const [transactionId, setTransactionId] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
+  const [paymentOption, setPaymentOption] = useState('FULL');
+  const [paymentMethod, setPaymentMethod] = useState('STRIPE');
+  const [specialRequests, setSpecialRequests] = useState('');
+  const [toast, setToast] = useState(null);
+  const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
+  const [isProcessingGateway, setIsProcessingGateway] = useState(false);
+
+  const showToast = (type, message, options = {}) => {
+    if (!message) return;
+    setToast({
+      type,
+      message,
+      showRoomsCta: Boolean(options.showRoomsCta),
+    });
+  };
 
   useEffect(() => {
-    if (!checkIn) {
-      const tomorrow = new Date();
-      tomorrow.setDate(tomorrow.getDate() + 1);
-      setCheckIn(tomorrow.toISOString().split('T')[0]);
-    }
-    if (!checkOut) {
-      const threeDaysLater = new Date();
-      threeDaysLater.setDate(threeDaysLater.getDate() + 3);
-      setCheckOut(threeDaysLater.toISOString().split('T')[0]);
-    }
-  }, [checkIn, checkOut]);
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 5500);
+    return () => clearTimeout(timer);
+  }, [toast]);
 
-  const allBookings = useMemo(() => {
-    const stored = readStoredBookings();
-    const byId = new Map();
+  useEffect(() => {
+    if (!currentUser) return;
+    setPrimaryGuest((prev) => ({
+      name: prev.name || currentUser.name || '',
+      email: prev.email || currentUser.email || '',
+      phone: prev.phone || currentUser.phone || '',
+    }));
+  }, [currentUser?.name, currentUser?.email, currentUser?.phone]);
 
-    for (const item of queryBookings) {
-      if (item?.id != null) byId.set(String(item.id), item);
-    }
-    for (const item of stored) {
-      if (item?.id != null) byId.set(String(item.id), item);
-    }
-
-    return Array.from(byId.values());
-  }, [queryBookings]);
-
-  const conflictingBookings = useMemo(
-    () =>
-      findBookingDateConflicts({
-        bookings: allBookings,
-        roomId: stay?.id,
-        roomTitle: stay?.title,
-        checkIn,
-        checkOut,
-      }),
-    [allBookings, stay?.id, stay?.title, checkIn, checkOut]
+  const maxGuests = Number(
+    room?.maxGuests ?? room?.guests ?? room?.category?.maxGuests ?? 6
   );
 
-  const hasDateConflict = conflictingBookings.length > 0;
-
-  const nights = useMemo(() => calculateNights(checkIn, checkOut), [checkIn, checkOut]);
-  const subtotal = useMemo(() => (stay ? stay.price * nights : 0), [stay, nights]);
-  const petFee = useMemo(
-    () => (petsCount > 0 ? petsCount * PET_FEE_PER_NIGHT * nights : 0),
-    [petsCount, nights]
-  );
-  const serviceFee = useMemo(() => Math.round((subtotal + petFee) * 0.05), [subtotal, petFee]);
-  const totalAmount = subtotal + petFee + serviceFee;
-
-  const guestsSummary = useMemo(() => {
-    const parts = [`${adults} ${adults > 1 ? 'Adults' : 'Adult'}`];
-    if (childrenCount > 0) parts.push(`${childrenCount} ${childrenCount > 1 ? 'Children' : 'Child'}`);
-    if (petsCount > 0) parts.push(`${petsCount} ${petsCount > 1 ? 'Pets' : 'Pet'}`);
-    return parts.join(', ');
-  }, [adults, childrenCount, petsCount]);
-
-  const isPayLater = paymentMethod === 'pay-later';
-
-  const { paidAmount, dueAmount, paymentStatus } = useMemo(() => {
-    if (isPayLater) {
-      return { paidAmount: 0, dueAmount: totalAmount, paymentStatus: 'Pay Later (Due at Location)' };
-    }
-    if (paymentPlan === 'half') {
-      const half = Math.ceil(totalAmount / 2);
-      return { paidAmount: half, dueAmount: totalAmount - half, paymentStatus: 'Half Paid (50% Advance)' };
-    }
-    return { paidAmount: totalAmount, dueAmount: 0, paymentStatus: 'Paid (Full)' };
-  }, [isPayLater, paymentPlan, totalAmount]);
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setErrorMsg('');
-
-    if (!guestName.trim() || !guestEmail.trim()) {
-      setErrorMsg('Please enter your full name and email address.');
-      return;
-    }
-    if (!isValidDateRange(checkIn, checkOut)) {
-      setErrorMsg('Check-out date must be after the check-in date.');
-      return;
-    }
-
-    const latestConflicts = findBookingDateConflicts({
-      bookings: allBookings,
-      roomId: stay?.id,
-      roomTitle: stay?.title,
-      checkIn,
-      checkOut,
+  useEffect(() => {
+    const clampedAdults = Math.max(1, Math.min(maxGuests || 6, adults));
+    const neededExtra = Math.max(0, clampedAdults - 1);
+    setExtraAdults((prev) => {
+      if (prev.length === neededExtra) return prev;
+      if (prev.length > neededExtra) return prev.slice(0, neededExtra);
+      return [
+        ...prev,
+        ...Array.from({ length: neededExtra - prev.length }, () => ({
+          fullName: '',
+          phone: '',
+          idType: 'NID',
+          idNumber: '',
+        })),
+      ];
     });
+  }, [adults, maxGuests]);
 
-    if (latestConflicts.length > 0) {
-      const first = latestConflicts[0];
-      setErrorMsg(
-        `Selected dates overlap with existing reservation #${first.id} (${first.checkIn} to ${first.checkOut}). Please choose different dates.`
+  const nights = useMemo(() => calcNights(checkIn, checkOut), [checkIn, checkOut]);
+  const nightlyPrice = getPositivePrice(
+    room?.price,
+    room?.pricePerNight,
+    room?.basePrice,
+    room?.category?.basePrice,
+    state.price
+  );
+  const petFeePerNight = Number(room?.petFeePerNight ?? 15);
+  const petFee = pets > 0 ? nights * pets * petFeePerNight : 0;
+  const totalAmount = nights * nightlyPrice + petFee;
+
+  const payableNow = useMemo(() => {
+    if (paymentOption === 'PAY_LATER' || paymentMethod === 'CASH') return 0;
+    if (paymentOption === 'ADVANCE_50') return Math.round(totalAmount * 0.5);
+    return totalAmount;
+  }, [totalAmount, paymentOption, paymentMethod]);
+
+  const handlePaymentMethodChange = (nextMethod) => {
+    setPaymentMethod(nextMethod);
+    if (nextMethod === 'CASH') {
+      setPaymentOption('PAY_LATER');
+      showToast(
+        'info',
+        'হ্যান্ড ক্যাশ (চেক-ইনের সময় পেমেন্ট) সিলেক্ট করা হয়েছে। নিশ্চিত করতে "Review & Confirm Cash" চাপুন।'
       );
-      return;
-    }
-
-    if ((paymentMethod === 'bkash' || paymentMethod === 'nagad') && !accountNumber.trim()) {
-      setErrorMsg(`Please enter your ${paymentMethod === 'bkash' ? 'bKash' : 'Nagad'} mobile number.`);
-      return;
-    }
-
-    try {
-      await createBooking({
-        roomId: stay.id,
-        roomTitle: stay.title,
-        location: stay.location,
-        image: stay.image,
-        checkIn,
-        checkOut,
-        guests: guestsSummary,
-        adults,
-        children: childrenCount,
-        pets: petsCount,
-        nights,
-        petFee,
-        totalAmount,
-        paidAmount,
-        dueAmount,
-        paymentMethod,
-        paymentPlan: isPayLater ? 'pay-later' : paymentPlan,
-        paymentStatus,
-        accountNumber: isPayLater ? '' : accountNumber.trim(),
-        transactionId: isPayLater ? '' : transactionId.trim(),
-        guestName: guestName.trim(),
-        guestEmail: guestEmail.trim(),
-        guestPhone: guestPhone.trim(),
-        specialRequest: specialRequest.trim(),
-      });
-      navigate('/my-bookings', { state: { bookingSuccess: true } });
-    } catch (err) {
-      setErrorMsg(err?.message || 'Failed to complete your booking. Please try again.');
     }
   };
 
-  if (isLoading) {
+  const handleCancelPayment = () => {
+    handlePaymentMethodChange('CASH');
+  };
+
+  const validateBeforeModal = () => {
+    if (!roomId) {
+      showToast('error', 'রুম আইডি পাওয়া যায়নি। অনুগ্রহ করে আবার একটি রুম সিলেক্ট করুন।');
+      return false;
+    }
+
+    if (!checkIn || !checkOut || new Date(checkOut) <= new Date(checkIn)) {
+      showToast('error', 'সঠিক চেক-ইন এবং চেক-আউট তারিখ নির্বাচন করুন।');
+      return false;
+    }
+
+    if (nights <= 0) {
+      showToast('error', 'কমপক্ষে ১ রাতের বুকিং হতে হবে।');
+      return false;
+    }
+
+    const ranges = getBookingRanges(room);
+    if (ranges.length > 0) {
+      const reqStart = new Date(checkIn);
+      const reqEnd = new Date(checkOut);
+      const overlapsAny = ranges.some((r) => {
+        const status = String(r?.status || '').toUpperCase();
+        if (status === 'CANCELLED' || status === 'REJECTED') return false;
+        const s = new Date(r?.checkInDate || r?.checkIn || r?.startDate || r?.from);
+        const e = new Date(r?.checkOutDate || r?.checkOut || r?.endDate || r?.to);
+        if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return false;
+        return s < reqEnd && e > reqStart;
+      });
+
+      if (overlapsAny) {
+        const conflictDate = findNextAvailableDate(room, checkIn, checkOut);
+        showToast(
+          'error',
+          buildUnavailableToast(room, checkIn, checkOut, '', conflictDate),
+          { showRoomsCta: true }
+        );
+        return false;
+      }
+    }
+
+    return true;
+  };
+
+  const handleOpenConfirmModal = (e) => {
+    e.preventDefault();
+    if (!validateBeforeModal()) return;
+    setIsConfirmModalOpen(true);
+  };
+
+  const handleConfirmBookingAndPayment = async () => {
+    if (!validateBeforeModal()) {
+      setIsConfirmModalOpen(false);
+      return;
+    }
+
+    const guestEmail = (primaryGuest.email || currentUser?.email || '').trim() || undefined;
+    const guestName = (primaryGuest.name || currentUser?.name || '').trim() || undefined;
+    const guestPhone = (primaryGuest.phone || currentUser?.phone || '').trim() || undefined;
+
+    const sanitizedExtraAdults = extraAdults
+      .slice(0, Math.max(0, adults - 1))
+      .map((a) => ({
+        fullName: (a?.fullName || '').trim(),
+        phone: (a?.phone || '').trim(),
+        idType: a?.idType || 'NID',
+        idNumber: (a?.idNumber || '').trim(),
+      }))
+      .filter((a) => a.fullName || a.phone || a.idNumber);
+
+    const sanitizedChildren = childGuests
+      .slice(0, childrenCount)
+      .map((c) => ({
+        name: (c?.name || '').trim(),
+        age: c?.age === '' || c?.age === undefined ? '' : Number(c.age),
+      }))
+      .filter((c) => c.name || c.age !== '');
+
+    const isCash = paymentMethod === 'CASH' || paymentOption === 'PAY_LATER';
+    const effectiveMethod = isCash ? 'CASH' : paymentMethod;
+    const effectiveOption = isCash ? 'PAY_LATER' : paymentOption;
+
+    const companionNotes = [];
+    if (sanitizedExtraAdults.length > 0) {
+      companionNotes.push(
+        `Extra Adults: ${sanitizedExtraAdults
+          .map((a) => {
+            const parts = [a.fullName || 'Guest'];
+            if (a.phone) parts.push(`phone: ${a.phone}`);
+            if (a.idNumber) parts.push(`${a.idType || 'ID'}: ${a.idNumber}`);
+            return parts.join(' · ');
+          })
+          .join(', ')}`
+      );
+    }
+    if (childrenCount > 0) {
+      const childDetails = sanitizedChildren.map(
+        (c) => `${c.name || 'Child'}${c.age !== '' ? ` (age ${c.age})` : ''}`
+      );
+      companionNotes.push(
+        childDetails.length > 0
+          ? `Children (${childrenCount}): ${childDetails.join(', ')}`
+          : `Children: ${childrenCount}`
+      );
+    }
+    if (pets > 0) {
+      companionNotes.push(`Pets: ${pets} (Fee: $${petFee})`);
+    }
+    if (specialRequests.trim()) {
+      companionNotes.push(`Requests: ${specialRequests.trim()}`);
+    }
+
+    const payload = {
+      roomId,
+      checkInDate: checkIn,
+      checkOutDate: checkOut,
+      nights,
+      adults,
+      children: childrenCount,
+      pets,
+      petFee,
+      guestsCount: adults + childrenCount,
+      guestName,
+      guestEmail,
+      guestPhone,
+      paymentOption: effectiveOption,
+      paymentMethod: effectiveMethod,
+      totalAmount,
+      notes: companionNotes.join(' | ') || undefined,
+    };
+
+    setIsProcessingGateway(true);
+
+    try {
+      const created = await createBookingMutation.mutateAsync(payload);
+      const booking = created?.data || created?.booking || created || {};
+      const bookingId = booking?.id || booking?._id || '';
+      const bookingCode = booking?.bookingCode || '';
+      const invoiceNo =
+        booking?.invoiceNumber ||
+        (bookingId ? `INV-${String(bookingId).slice(-8).toUpperCase()}` : `INV-${Date.now()}`);
+
+      const paidAmount = isCash ? 0 : Number(booking?.paidAmount ?? 0);
+      const paymentStatus = booking?.paymentStatus || 'PENDING';
+
+      const invoicePayload = {
+        ...payload,
+        ...booking,
+        id: bookingId,
+        _id: bookingId,
+        bookingCode,
+        invoiceNumber: invoiceNo,
+        roomTitle: room?.title || `Room ${room?.roomNumber || ''}`,
+        roomNumber: booking?.room?.roomNumber || room?.roomNumber || '',
+        roomLocation: room?.location || room?.address || '',
+        primaryGuest: {
+          name: guestName || '',
+          email: guestEmail || '',
+          phone: guestPhone || '',
+        },
+        extraAdults: sanitizedExtraAdults,
+        childGuests: sanitizedChildren,
+        paidAmount,
+        paymentStatus,
+        qrValue: buildInvoiceQrValue({
+          bookingId,
+          bookingCode,
+          invoiceNo,
+          totalAmount: booking?.totalAmount ?? totalAmount,
+          paidAmount,
+          method: effectiveMethod,
+          paymentStatus,
+        }),
+      };
+
+      const origin = window.location.origin;
+      const amountToCharge = payableNow > 0 ? payableNow : totalAmount;
+
+      if (!isCash && effectiveMethod === 'STRIPE' && bookingId) {
+        const checkoutRes = await paymentApi.createStripeCheckoutSession({
+          bookingId,
+          amount: amountToCharge,
+          currency: 'usd',
+          title: room?.title || `Room ${room?.roomNumber || ''} Reservation`,
+          customerEmail: guestEmail,
+          successUrl: `${origin}/my-bookings/${bookingId}/invoice?payment=success`,
+          cancelUrl: `${origin}/my-bookings/${bookingId}/invoice?payment=cancelled`,
+        });
+
+        const checkoutUrl =
+          checkoutRes?.data?.data?.checkoutUrl ||
+          checkoutRes?.data?.data?.url ||
+          checkoutRes?.data?.checkoutUrl ||
+          booking?.checkoutUrl;
+
+        if (checkoutUrl) {
+          sessionStorage.setItem(
+            `pending_invoice_${bookingId}`,
+            JSON.stringify(invoicePayload)
+          );
+          setIsConfirmModalOpen(false);
+          window.location.assign(checkoutUrl);
+          return;
+        }
+      }
+
+      if (!isCash && effectiveMethod === 'MOBILE_BANKING' && bookingId) {
+        const sslRes = await paymentApi.initSslCommerzPayment({
+          bookingId,
+          amount: amountToCharge,
+          currency: 'BDT',
+          customerName: guestName || 'Guest',
+          customerEmail: guestEmail || 'guest@example.com',
+          customerPhone: guestPhone || '01700000000',
+          successUrl: `${origin}/my-bookings/${bookingId}/invoice?payment=success`,
+          failUrl: `${origin}/my-bookings/${bookingId}/invoice?payment=failed`,
+          cancelUrl: `${origin}/my-bookings/${bookingId}/invoice?payment=cancelled`,
+        });
+
+        const gatewayUrl =
+          sslRes?.data?.data?.gatewayUrl ||
+          sslRes?.data?.data?.GatewayPageURL ||
+          sslRes?.data?.gatewayUrl;
+
+        if (gatewayUrl) {
+          sessionStorage.setItem(
+            `pending_invoice_${bookingId}`,
+            JSON.stringify(invoicePayload)
+          );
+          setIsConfirmModalOpen(false);
+          window.location.assign(gatewayUrl);
+          return;
+        }
+      }
+
+      setIsConfirmModalOpen(false);
+
+      if (bookingId) {
+        sessionStorage.setItem(
+          `pending_invoice_${bookingId}`,
+          JSON.stringify(invoicePayload)
+        );
+        navigate(`/my-bookings/${bookingId}/invoice`, {
+          replace: true,
+          state: { booking: invoicePayload, bookingSuccess: true },
+        });
+      } else {
+        navigate('/my-bookings', {
+          state: { bookingSuccess: true, latestInvoice: invoicePayload },
+        });
+      }
+    } catch (err) {
+      setIsConfirmModalOpen(false);
+      const status = err?.response?.status;
+      const errData = err?.response?.data || {};
+      const rawMsg =
+        errData?.message || err?.message || 'বুকিং সম্পন্ন করা যায়নি।';
+      const explicitDate =
+        errData?.nextAvailableDate || errData?.availableFrom || '';
+
+      const isBookedConflict =
+        status === 409 ||
+        /already booked|not available|unavailable|overlap/i.test(rawMsg);
+
+      if (isBookedConflict) {
+        showToast(
+          'error',
+          buildUnavailableToast(room, checkIn, checkOut, rawMsg, explicitDate),
+          { showRoomsCta: true }
+        );
+      } else {
+        showToast('error', rawMsg);
+      }
+    } finally {
+      setIsProcessingGateway(false);
+    }
+  };
+
+  if (isLoading && !room) {
     return (
-      <div className="mx-auto max-w-6xl space-y-6 px-4 py-12 sm:px-6 lg:px-8">
-        <div className="h-8 w-48 animate-pulse rounded-lg bg-base-200" />
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-          <div className="h-96 animate-pulse rounded-2xl bg-base-200 lg:col-span-7" />
-          <div className="h-80 animate-pulse rounded-2xl bg-base-200 lg:col-span-5" />
-        </div>
+      <div className="mx-auto max-w-6xl px-4 py-12">
+        <div className="h-80 animate-pulse rounded-2xl bg-base-200" />
       </div>
     );
   }
 
-  if (isError || !stay) {
-    return (
-      <div className="mx-auto max-w-2xl px-4 py-16 text-center">
-        <h1 className="text-2xl font-bold">Room not found for booking</h1>
-        <Link to="/rooms" className="btn btn-primary btn-sm mt-5">
-          Browse Rooms
-        </Link>
-      </div>
-    );
-  }
+  const isSubmitting = createBookingMutation.isPending || isProcessingGateway;
 
   return (
-    <MotionConfig reducedMotion="user">
-      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8 lg:py-12">
-        <div className="mb-6">
-          <Link
-            to={`/rooms/${stay.id}`}
-            className="inline-flex items-center gap-2 text-sm font-medium text-base-content/75 transition hover:text-primary"
+    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
+      {toast && (
+        <div className="toast toast-top toast-end fixed inset-x-3 top-20 z-50 sm:inset-x-auto sm:right-6 sm:max-w-md">
+          <div
+            role="alert"
+            className={`flex flex-col items-start gap-2.5 rounded-xl border px-4 py-3 shadow-2xl backdrop-blur-md ${
+              toast.type === 'error'
+                ? 'border-rose-400/60 bg-rose-950/95 text-rose-50'
+                : toast.type === 'success'
+                  ? 'border-emerald-400/60 bg-emerald-950/95 text-emerald-50'
+                  : 'border-sky-400/60 bg-slate-900/95 text-sky-50'
+            }`}
           >
-            <ArrowLeft className="h-4 w-4" />
-            Back to {stay.title}
-          </Link>
-          <h1 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">
-            Confirm your reservation
-          </h1>
-          <p className="mt-1 text-sm text-base-content/70">
-            Review dates, guests (including children or pets), and payment options.
-          </p>
-        </div>
-
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.3 }}
-            className="space-y-6 lg:col-span-7"
-          >
-            {errorMsg && (
-              <div className="rounded-xl border border-error/30 bg-error/10 p-3.5 text-sm text-error">
-                {errorMsg}
-              </div>
-            )}
-
-            {hasDateConflict && (
-              <div
-                role="alert"
-                className="flex items-start gap-2.5 rounded-xl border border-warning/40 bg-warning/15 p-3.5 text-xs text-warning-content"
+            <div className="flex w-full items-start gap-2.5">
+              {toast.type === 'error' ? (
+                <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
+              ) : toast.type === 'success' ? (
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" />
+              ) : (
+                <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-300" />
+              )}
+              <span className="flex-1 text-xs font-medium leading-relaxed sm:text-sm">
+                {toast.message}
+              </span>
+              <button
+                type="button"
+                onClick={() => setToast(null)}
+                className="rounded-md px-1.5 py-0.5 text-xs text-white/75 transition hover:bg-white/10 hover:text-white"
+                aria-label="Close notification"
               >
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-                <div>
-                  <p className="font-semibold">Date conflict detected</p>
-                  <p className="mt-0.5 opacity-90">
-                    This room already has an active reservation (#{conflictingBookings[0].id}) from{' '}
-                    {conflictingBookings[0].checkIn} to {conflictingBookings[0].checkOut}. Choose
-                    different dates to continue.
-                  </p>
-                </div>
+                ✕
+              </button>
+            </div>
+
+            {toast.showRoomsCta && (
+              <div className="flex w-full justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToast(null);
+                    navigate('/rooms', {
+                      state: {
+                        checkIn,
+                        checkOut,
+                        guests: adults + childrenCount,
+                      },
+                    });
+                  }}
+                  className="rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-300"
+                >
+                  অন্য রুম দেখুন
+                </button>
               </div>
             )}
+          </div>
+        </div>
+      )}
 
-            {/* 1. Dates & Travelers */}
-            <div className="rounded-2xl border border-base-300 bg-base-200/45 p-6">
-              <h2 className="text-lg font-semibold">1. Trip dates & travelers</h2>
-              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-base-content/75">
-                    <Calendar className="h-3.5 w-3.5 text-primary" />
-                    Check-in
-                  </label>
-                  <input
-                    type="date"
-                    value={checkIn}
-                    onChange={(e) => setCheckIn(e.target.value)}
-                    className="input input-bordered w-full bg-base-100 text-sm"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-base-content/75">
-                    <Calendar className="h-3.5 w-3.5 text-primary" />
-                    Check-out
-                  </label>
-                  <input
-                    type="date"
-                    value={checkOut}
-                    onChange={(e) => setCheckOut(e.target.value)}
-                    className="input input-bordered w-full bg-base-100 text-sm"
-                    required
-                  />
-                </div>
-              </div>
+      <button
+        type="button"
+        onClick={() => navigate(-1)}
+        className="btn btn-ghost btn-sm mb-6 gap-1.5"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        Back
+      </button>
 
-              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div className="rounded-xl border border-base-300/80 bg-base-100 p-3.5">
-                  <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-base-content/75">
-                    <Users className="h-3.5 w-3.5 text-primary" />
-                    Adults
-                  </label>
-                  <select
-                    value={adults}
-                    onChange={(e) => setAdults(Number(e.target.value))}
-                    className="select select-bordered select-sm w-full bg-base-200/40 text-sm"
-                  >
-                    {[1, 2, 3, 4, 5, 6].map((n) => (
-                      <option key={n} value={n}>{n} {n > 1 ? 'Adults' : 'Adult'}</option>
-                    ))}
-                  </select>
-                </div>
+      <div className="mb-8">
+        <p className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
+          Complete Reservation
+        </p>
+        <h1 className="mt-1 text-2xl font-bold sm:text-3xl">
+          {room?.title || 'Book Your Stay'}
+        </h1>
+        {room?.location && (
+          <p className="mt-1 text-sm text-base-content/70">{room.location}</p>
+        )}
+      </div>
 
-                <div className="rounded-xl border border-base-300/80 bg-base-100 p-3.5">
-                  <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-base-content/75">
-                    <Baby className="h-3.5 w-3.5 text-primary" />
-                    Children
-                  </label>
-                  <select
-                    value={childrenCount}
-                    onChange={(e) => setChildrenCount(Number(e.target.value))}
-                    className="select select-bordered select-sm w-full bg-base-200/40 text-sm"
-                  >
-                    {[0, 1, 2, 3, 4].map((n) => (
-                      <option key={n} value={n}>
-                        {n === 0 ? 'No Children' : `${n} ${n > 1 ? 'Children' : 'Child'}`}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+      <form
+        onSubmit={handleOpenConfirmModal}
+        className="grid grid-cols-1 gap-8 lg:grid-cols-12"
+      >
+        <div className="space-y-6 lg:col-span-7">
+          <div className="space-y-4 rounded-2xl border border-base-300 bg-base-100 p-5 sm:p-6">
+            <h2 className="flex items-center gap-2 text-base font-bold">
+              <Calendar className="h-4 w-4 text-base-content/70" />
+              Dates & Guests
+            </h2>
 
-                <div className="rounded-xl border border-base-300/80 bg-base-100 p-3.5">
-                  <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-base-content/75">
-                    <PawPrint className="h-3.5 w-3.5 text-primary" />
-                    Pets
-                  </label>
-                  <select
-                    value={petsCount}
-                    onChange={(e) => setPetsCount(Number(e.target.value))}
-                    className="select select-bordered select-sm w-full bg-base-200/40 text-sm"
-                  >
-                    {[0, 1, 2, 3].map((n) => (
-                      <option key={n} value={n}>
-                        {n === 0 ? 'No Pets' : `${n} ${n > 1 ? 'Pets' : 'Pet'}`}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="mt-1 text-[10px] text-base-content/60">
-                    ${PET_FEE_PER_NIGHT} / night per pet
-                  </p>
-                </div>
-              </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-base-content/80">
+                  Check-in
+                </span>
+                <input
+                  type="date"
+                  required
+                  value={checkIn}
+                  onChange={(e) => {
+                    const nextIn = e.target.value;
+                    setCheckIn(nextIn);
+                    if (checkOut && nextIn && checkOut <= nextIn) {
+                      setCheckOut('');
+                    }
+                  }}
+                  className="input input-bordered input-sm h-10 bg-base-100"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-base-content/80">
+                  Check-out
+                </span>
+                <input
+                  type="date"
+                  required
+                  min={checkIn || undefined}
+                  value={checkOut}
+                  onChange={(e) => setCheckOut(e.target.value)}
+                  className="input input-bordered input-sm h-10 bg-base-100"
+                />
+              </label>
             </div>
 
-            {/* 2. Guest Information */}
-            <div className="rounded-2xl border border-base-300 bg-base-200/45 p-6">
-              <h2 className="text-lg font-semibold">2. Guest information</h2>
-              <div className="mt-4 space-y-4">
-                <div>
-                  <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-base-content/75">
-                    <User className="h-3.5 w-3.5 text-primary" />
-                    Full Name *
-                  </label>
-                  <input
-                    type="text"
-                    value={guestName}
-                    onChange={(e) => setGuestName(e.target.value)}
-                    placeholder="e.g. Tanvir Hasan"
-                    className="input input-bordered w-full bg-base-100 text-sm"
-                    required
-                  />
-                </div>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-base-content/75">
-                      <Mail className="h-3.5 w-3.5 text-primary" />
-                      Email Address *
-                    </label>
-                    <input
-                      type="email"
-                      value={guestEmail}
-                      onChange={(e) => setGuestEmail(e.target.value)}
-                      placeholder="you@example.com"
-                      className="input input-bordered w-full bg-base-100 text-sm"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-base-content/75">
-                      <Phone className="h-3.5 w-3.5 text-primary" />
-                      Phone Number
-                    </label>
-                    <input
-                      type="tel"
-                      value={guestPhone}
-                      onChange={(e) => setGuestPhone(e.target.value)}
-                      placeholder="+880 1XXX-XXXXXX"
-                      className="input input-bordered w-full bg-base-100 text-sm"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-base-content/75">
-                    <FileText className="h-3.5 w-3.5 text-primary" />
-                    Special Requests (Cribs, Pet Bowl, Quiet Floor...)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={specialRequest}
-                    onChange={(e) => setSpecialRequest(e.target.value)}
-                    placeholder="Baby crib, pet bed/bowl, early check-in..."
-                    className="textarea textarea-bordered w-full bg-base-100 text-sm"
-                  />
-                </div>
-              </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <label className="flex flex-col gap-1 rounded-xl border border-base-300 bg-base-200/50 p-3">
+                <span className="text-xs font-semibold text-base-content/80">Adults</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={maxGuests || 6}
+                  value={adults}
+                  onChange={(e) => setAdults(Math.max(1, Number(e.target.value) || 1))}
+                  className="input input-bordered input-sm bg-base-100"
+                />
+              </label>
+              <label className="flex flex-col gap-1 rounded-xl border border-base-300 bg-base-200/50 p-3">
+                <span className="text-xs font-semibold text-base-content/80">Children</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={6}
+                  value={childrenCount}
+                  onChange={(e) => setChildrenCount(Math.max(0, Number(e.target.value) || 0))}
+                  className="input input-bordered input-sm bg-base-100"
+                />
+              </label>
+              <label className="flex flex-col gap-1 rounded-xl border border-base-300 bg-base-200/50 p-3">
+                <span className="text-xs font-semibold text-base-content/80">
+                  Pets (${petFeePerNight}/night)
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={4}
+                  value={pets}
+                  onChange={(e) => setPets(Math.max(0, Number(e.target.value) || 0))}
+                  className="input input-bordered input-sm bg-base-100"
+                />
+              </label>
             </div>
 
-            {/* 3. Billing & Payment Component */}
-            <BillingPayment
-              paymentMethod={paymentMethod}
-              setPaymentMethod={setPaymentMethod}
-              paymentPlan={paymentPlan}
-              setPaymentPlan={setPaymentPlan}
-              accountNumber={accountNumber}
-              setAccountNumber={setAccountNumber}
-              transactionId={transactionId}
-              setTransactionId={setTransactionId}
-              totalAmount={totalAmount}
-              stayLocation={stay.location}
-            />
-          </motion.div>
-
-          {/* Right Summary Component */}
-          <div className="lg:col-span-5">
-            <BookingSummary
-              stay={stay}
-              guestsSummary={guestsSummary}
-              nights={nights}
-              subtotal={subtotal}
-              petFee={petFee}
-              petsCount={petsCount}
-              petFeePerNight={PET_FEE_PER_NIGHT}
-              serviceFee={serviceFee}
-              totalAmount={totalAmount}
-              paymentMethod={paymentMethod}
-              paidAmount={paidAmount}
-              dueAmount={dueAmount}
-              isPayLater={isPayLater}
-              isPending={isPending || hasDateConflict}
+            <GuestDetailsSection
+              currentUser={currentUser}
+              primaryGuest={primaryGuest}
+              setPrimaryGuest={setPrimaryGuest}
+              adults={adults}
+              setAdults={setAdults}
+              childrenCount={childrenCount}
+              setChildrenCount={setChildrenCount}
+              pets={pets}
+              setPets={setPets}
+              extraAdults={extraAdults}
+              setExtraAdults={setExtraAdults}
+              childGuests={childGuests}
+              setChildGuests={setChildGuests}
+              maxGuests={maxGuests}
             />
           </div>
-        </form>
-      </div>
-    </MotionConfig>
-  );
-};
 
-export default Booking;
+          <BillingPayment
+            paymentOption={paymentOption}
+            onPaymentOptionChange={setPaymentOption}
+            paymentMethod={paymentMethod}
+            onPaymentMethodChange={handlePaymentMethodChange}
+            payableNow={payableNow}
+          />
+
+          <div className="rounded-2xl border border-base-300 bg-base-100 p-5 sm:p-6">
+            <label className="flex flex-col gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-base-content/75">
+                Special Requests (optional)
+              </span>
+              <textarea
+                rows={3}
+                value={specialRequests}
+                onChange={(e) => setSpecialRequests(e.target.value)}
+                placeholder="Early check-in, extra pillow, baby crib..."
+                className="textarea textarea-bordered w-full rounded-xl bg-base-100 text-sm"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div className="space-y-4 lg:col-span-5 lg:sticky lg:top-24 lg:self-start">
+          <BookingSummary
+            room={room}
+            nights={nights}
+            adults={adults}
+            childrenCount={childrenCount}
+            pets={pets}
+            petFeePerNight={petFeePerNight}
+            paymentOption={paymentOption}
+          />
+
+          <div className="flex flex-col gap-2.5 sm:flex-row">
+            <button
+              type="button"
+              onClick={handleCancelPayment}
+              disabled={isSubmitting}
+              className="btn btn-outline border-base-300 gap-1.5 sm:w-2/5"
+            >
+              <XCircle className="h-4 w-4" />
+              Hand Cash
+            </button>
+
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="btn bg-neutral text-neutral-content hover:bg-neutral/90 font-semibold sm:w-3/5"
+            >
+              {isSubmitting
+                ? 'Processing...'
+                : paymentMethod === 'CASH' || paymentOption === 'PAY_LATER'
+                  ? 'Review & Confirm Cash'
+                  : `Review & Pay $${payableNow}`}
+            </button>
+          </div>
+        </div>
+      </form>
+
+      <PaymentConfirmModal
+        isOpen={isConfirmModalOpen}
+        onClose={() => !isSubmitting && setIsConfirmModalOpen(false)}
+        onConfirm={handleConfirmBookingAndPayment}
+        isSubmitting={isSubmitting}
+        room={room}
+        checkIn={checkIn}
+        checkOut={checkOut}
+        nights={nights}
+        adults={adults}
+        childrenCount={childrenCount}
+        pets={pets}
+        totalAmount={totalAmount}
+        payableNow={payableNow}
+        paymentOption={paymentOption}
+        paymentMethod={paymentMethod}
+      />
+    </div>
+  );
+}

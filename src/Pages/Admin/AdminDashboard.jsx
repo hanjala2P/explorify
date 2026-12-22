@@ -1,14 +1,32 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
 import AdminShell from "../../Components/Admin/AdminShell";
-import AddRoomForm from "../../Components/Admin/AddRoomForm";
-import { RoomCard, RoomDetailsDrawer } from "../../Components/Admin/RoomCard";
-import { CategoryGrid, PropertyGrid } from "../../Components/Admin/PropertyCategoryCards";
+import { RoomDetailsDrawer } from "../../Components/Admin/RoomCard";
+import RoleManager from "../../Components/Admin/RoleManager";
+import RoomsTab from "../../Components/Admin/RoomsTab";
+import PropertiesTab from "../../Components/Admin/PropertiesTab";
+import CategoriesTab from "../../Components/Admin/CategoriesTab";
+import BookingsTab from "../../Components/Admin/BookingsTab";
+import { bookingApi } from "../../api/bookingApi";
 
 const API_BASE =
-  import.meta?.env?.VITE_API_URL || "https://hotel-backend-lemon-nine.vercel.app/api/v1";
+  import.meta?.env?.VITE_API_URL ||
+  "https://hotel-backend-lemon-nine.vercel.app/api/v1";
 
 const getEntityId = (item) => item?.id ?? item?._id ?? "";
+const matchBookingId = (item, targetId) => String(getEntityId(item)) === String(targetId);
+
+const getAuthHeaders = (isMultipart = false) => {
+  const token =
+    localStorage.getItem("accessToken") ||
+    localStorage.getItem("token") ||
+    sessionStorage.getItem("accessToken");
+  return {
+    ...(isMultipart ? {} : { "Content-Type": "application/json" }),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+};
 
 function extractList(responseJson, keys = []) {
   if (Array.isArray(responseJson)) return responseJson;
@@ -19,6 +37,21 @@ function extractList(responseJson, keys = []) {
     if (Array.isArray(responseJson?.[key])) return responseJson[key];
   }
   return [];
+}
+
+function formatValidationError(json, fallback = "Request validation failed") {
+  const details = json?.errors || json?.issues || json?.data?.errors || json?.data?.issues;
+  if (Array.isArray(details) && details.length > 0) {
+    return details
+      .map((item) => {
+        const rawPath = item?.path ?? item?.field ?? item?.param;
+        const field = Array.isArray(rawPath) ? rawPath.join(".") : rawPath;
+        const msg = item?.message || item?.msg || JSON.stringify(item);
+        return field ? `${field}: ${msg}` : msg;
+      })
+      .join(" | ");
+  }
+  return json?.message || fallback;
 }
 
 function buildRoomFormData(payload, files) {
@@ -44,19 +77,22 @@ export default function AdminDashboard({
   categories: propCategories,
   rooms: propRooms,
   bookingsCount: propBookingsCount,
+  currentUserId,
   onCreateRoom,
   onDeleteRoom,
+  onCreateProperty,
+  onCreateCategory,
 }) {
+  const queryClient = useQueryClient();
+
   const [activeNav, setActiveNav] = useState("rooms");
   const [selectedRoom, setSelectedRoom] = useState(null);
 
-  const [properties, setProperties] = useState(
-    Array.isArray(propProperties) ? propProperties : []
-  );
-  const [categories, setCategories] = useState(
-    Array.isArray(propCategories) ? propCategories : []
-  );
+  const [properties, setProperties] = useState(Array.isArray(propProperties) ? propProperties : []);
+  const [categories, setCategories] = useState(Array.isArray(propCategories) ? propCategories : []);
   const [rooms, setRooms] = useState(Array.isArray(propRooms) ? propRooms : []);
+  const [bookings, setBookings] = useState([]);
+  const [bookingsLoading, setBookingsLoading] = useState(false);
   const [bookingsCount, setBookingsCount] = useState(
     typeof propBookingsCount === "number" ? propBookingsCount : 0
   );
@@ -67,107 +103,168 @@ export default function AdminDashboard({
   const showToast = (type, message) => {
     setToast({ type, message });
     window.clearTimeout(showToast._timer);
-    showToast._timer = window.setTimeout(() => setToast(null), 3500);
+    showToast._timer = window.setTimeout(() => setToast(null), 4500);
   };
 
-  useEffect(() => {
-    if (Array.isArray(propProperties)) setProperties(propProperties);
-  }, [propProperties]);
-
-  useEffect(() => {
-    if (Array.isArray(propCategories)) setCategories(propCategories);
-  }, [propCategories]);
-
-  useEffect(() => {
-    if (Array.isArray(propRooms)) setRooms(propRooms);
-  }, [propRooms]);
-
-  useEffect(() => {
-    if (typeof propBookingsCount === "number") {
-      setBookingsCount(propBookingsCount);
+  const fetchBookings = useCallback(async () => {
+    setBookingsLoading(true);
+    try {
+      const json = await bookingApi.listBookings("limit=100");
+      const list = extractList(json, ["bookings", "items"]);
+      setBookings(list);
+      const totalFromMeta = json?.meta?.total ?? json?.data?.total ?? json?.total ?? list.length;
+      setBookingsCount(Number(totalFromMeta) || list.length);
+    } catch {
+      // keep existing
+    } finally {
+      setBookingsLoading(false);
     }
-  }, [propBookingsCount]);
+  }, []);
 
   const fetchDashboardData = useCallback(async () => {
     setLoading(true);
     try {
-      const token = localStorage.getItem("accessToken");
-      const headers = {
-        "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      };
-
+      const headers = getAuthHeaders(false);
       const [propRes, catRes, roomRes] = await Promise.all([
         fetch(`${API_BASE}/properties?limit=100`, { headers }),
         fetch(`${API_BASE}/room-categories?limit=100`, { headers }),
         fetch(`${API_BASE}/rooms?limit=100`, { headers }),
       ]);
-
       const [propJson, catJson, roomJson] = await Promise.all([
         propRes.ok ? propRes.json() : null,
         catRes.ok ? catRes.json() : null,
         roomRes.ok ? roomRes.json() : null,
       ]);
-
-      if (propJson) {
-        setProperties(extractList(propJson, ["properties", "items"]));
-      }
-      if (catJson) {
-        setCategories(
-          extractList(catJson, ["categories", "roomCategories", "items"])
-        );
-      }
-      if (roomJson) {
-        setRooms(extractList(roomJson, ["rooms", "items"]));
-      }
+      if (propJson) setProperties(extractList(propJson, ["properties", "items"]));
+      if (catJson) setCategories(extractList(catJson, ["categories", "roomCategories", "items"]));
+      if (roomJson) setRooms(extractList(roomJson, ["rooms", "items"]));
+      await fetchBookings();
     } catch (err) {
       showToast("error", err?.message || "Failed to load dashboard data");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchBookings]);
 
   useEffect(() => {
-    const hasExternalData =
-      Array.isArray(propRooms) &&
-      propRooms.length > 0 &&
-      Array.isArray(propProperties) &&
-      propProperties.length > 0 &&
-      Array.isArray(propCategories) &&
-      propCategories.length > 0;
+    fetchDashboardData();
+  }, [fetchDashboardData]);
 
-    if (!hasExternalData) {
-      fetchDashboardData();
+  const handleApproveBooking = async (booking) => {
+    const id = getEntityId(booking);
+    if (!id) return;
+    try {
+      const updated = await bookingApi.updateBookingStatus(id, { status: "CONFIRMED" });
+      setBookings((prev) =>
+        prev.map((b) =>
+          matchBookingId(b, id) ? { ...b, ...updated, status: "CONFIRMED" } : b
+        )
+      );
+      await fetchBookings();
+      await queryClient.invalidateQueries({ queryKey: ["bookings"] });
+      showToast("success", "Booking request approved");
+    } catch (err) {
+      showToast("error", err?.message || "Could not approve booking");
+      throw err;
     }
-  }, [fetchDashboardData, propCategories, propProperties, propRooms]);
+  };
+
+  const handleRejectBooking = async (booking, reason) => {
+    const id = getEntityId(booking);
+    if (!id) return;
+    try {
+      const updated = await bookingApi.updateBookingStatus(id, {
+        status: "REJECTED",
+        ...(reason ? { reason } : {}),
+      });
+      setBookings((prev) =>
+        prev.map((b) =>
+          matchBookingId(b, id)
+            ? { ...b, ...updated, status: "REJECTED", rejectReason: reason || b.rejectReason }
+            : b
+        )
+      );
+      await fetchBookings();
+      await queryClient.invalidateQueries({ queryKey: ["bookings"] });
+      showToast("success", "Booking request rejected");
+    } catch (err) {
+      showToast("error", err?.message || "Could not reject booking");
+      throw err;
+    }
+  };
+
+  const handleCreateProperty = async (payload) => {
+    try {
+      let created = null;
+      if (onCreateProperty) {
+        created = await onCreateProperty(payload);
+      } else {
+        const res = await fetch(`${API_BASE}/properties`, {
+          method: "POST",
+          headers: getAuthHeaders(false),
+          body: JSON.stringify(payload),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || json?.success === false) {
+          throw new Error(formatValidationError(json, "Failed to create property"));
+        }
+        created = json?.data ?? payload;
+      }
+      if (created) setProperties((prev) => [created, ...prev]);
+      showToast("success", `Property "${payload.name}" created`);
+      return true;
+    } catch (err) {
+      showToast("error", err?.message || "Could not create property");
+      return false;
+    }
+  };
+
+  const handleCreateCategory = async (payload) => {
+    try {
+      let created = null;
+      if (onCreateCategory) {
+        created = await onCreateCategory(payload);
+      } else {
+        const res = await fetch(`${API_BASE}/room-categories`, {
+          method: "POST",
+          headers: getAuthHeaders(false),
+          body: JSON.stringify(payload),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || json?.success === false) {
+          console.warn("POST /room-categories failed:", res.status, JSON.stringify(json));
+          throw new Error(formatValidationError(json, "Failed to create category"));
+        }
+        created = json?.data ?? payload;
+      }
+      if (created) setCategories((prev) => [created, ...prev]);
+      showToast("success", `Category "${payload.name}" created`);
+      return true;
+    } catch (err) {
+      showToast("error", err?.message || "Could not create category");
+      return false;
+    }
+  };
 
   const handleCreateRoom = async ({ payload, files }) => {
     try {
       let created = null;
-
       if (onCreateRoom) {
         created = await onCreateRoom({ payload, files });
       } else {
-        const token = localStorage.getItem("accessToken");
         const hasFiles = Array.isArray(files) && files.some(Boolean);
         const res = await fetch(`${API_BASE}/rooms`, {
           method: "POST",
-          headers: {
-            ...(hasFiles ? {} : { "Content-Type": "application/json" }),
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
+          headers: getAuthHeaders(hasFiles),
           body: hasFiles ? buildRoomFormData(payload, files) : JSON.stringify(payload),
         });
-        const json = await res.json();
+        const json = await res.json().catch(() => ({}));
         if (!res.ok || json?.success === false) {
-          throw new Error(json?.message || "Failed to create room");
+          throw new Error(formatValidationError(json, "Failed to create room"));
         }
         created = json?.data ?? payload;
       }
-
-      if (created) {
-        setRooms((prev) => [created, ...prev]);
-      }
+      if (created) setRooms((prev) => [created, ...prev]);
       showToast("success", `Room #${payload.roomNumber} created`);
     } catch (err) {
       showToast("error", err?.message || "Could not create room");
@@ -181,17 +278,15 @@ export default function AdminDashboard({
       if (onDeleteRoom) {
         await onDeleteRoom(roomId);
       } else {
-        const token = localStorage.getItem("accessToken");
         const res = await fetch(`${API_BASE}/rooms/${roomId}`, {
           method: "DELETE",
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          headers: getAuthHeaders(false),
         });
         if (!res.ok) {
           const json = await res.json().catch(() => ({}));
-          throw new Error(json?.message || "Failed to delete room");
+          throw new Error(formatValidationError(json, "Failed to delete room"));
         }
       }
-
       setRooms((prev) => prev.filter((r) => getEntityId(r) !== roomId));
       setSelectedRoom((prev) => (getEntityId(prev) === roomId ? null : prev));
       showToast("success", "Room deleted");
@@ -200,20 +295,23 @@ export default function AdminDashboard({
     }
   };
 
-  const safeProperties = Array.isArray(properties) ? properties : [];
-  const safeCategories = Array.isArray(categories) ? categories : [];
-  const safeRooms = Array.isArray(rooms) ? rooms : [];
-  const selectedRoomId = getEntityId(selectedRoom);
+  const navTabs = [
+    { id: "rooms", label: `Rooms (${rooms.length})` },
+    { id: "properties", label: `Properties (${properties.length})` },
+    { id: "categories", label: `Categories (${categories.length})` },
+    { id: "bookings", label: `Bookings (${bookings.length || bookingsCount || 0})` },
+    { id: "users", label: "Roles & Staff" },
+  ];
 
   return (
     <AdminShell
       activeNav={activeNav}
       onSelectNav={setActiveNav}
       counts={{
-        rooms: safeRooms.length,
-        properties: safeProperties.length,
-        categories: safeCategories.length,
-        bookings: bookingsCount ?? 0,
+        rooms: rooms.length,
+        properties: properties.length,
+        categories: categories.length,
+        bookings: bookings.length || bookingsCount || 0,
       }}
       rightHeaderAction={
         <button
@@ -225,6 +323,23 @@ export default function AdminDashboard({
         </button>
       }
     >
+      <div className="mb-5 flex flex-wrap gap-2 border-b border-base-300 pb-3">
+        {navTabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveNav(tab.id)}
+            className={`rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition ${
+              activeNav === tab.id
+                ? "border-primary bg-primary text-primary-content"
+                : "border-base-300 bg-base-100 text-base-content/75 hover:bg-base-200"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
       {toast && (
         <div
           className={`mb-4 rounded-xl border px-4 py-2.5 text-xs sm:text-sm font-medium ${
@@ -238,66 +353,42 @@ export default function AdminDashboard({
       )}
 
       {activeNav === "rooms" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-4 xl:col-span-3 lg:sticky lg:top-24">
-            <AddRoomForm
-              properties={safeProperties}
-              categories={safeCategories}
-              onSubmit={handleCreateRoom}
-            />
-          </div>
-
-          <div className="lg:col-span-8 xl:col-span-9 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-base-content/85">
-                Click any room card to inspect details
-              </h2>
-              <span className="text-xs text-base-content/60">
-                {safeRooms.length} total
-              </span>
-            </div>
-
-            {loading && safeRooms.length === 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-                {[1, 2, 3].map((n) => (
-                  <div
-                    key={n}
-                    className="h-56 rounded-2xl bg-base-100 border border-base-300 animate-pulse"
-                  />
-                ))}
-              </div>
-            ) : safeRooms.length === 0 ? (
-              <div className="rounded-2xl bg-base-100 border border-base-300 p-8 text-center text-sm text-base-content/70">
-                No rooms found yet. Add your first room from the left panel.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-                {safeRooms.map((room, idx) => {
-                  const roomId = getEntityId(room) || idx;
-                  return (
-                    <RoomCard
-                      key={roomId}
-                      room={room}
-                      selected={selectedRoomId !== "" && selectedRoomId === getEntityId(room)}
-                      onSelect={setSelectedRoom}
-                    />
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
+        <RoomsTab
+          rooms={rooms}
+          properties={properties}
+          categories={categories}
+          loading={loading}
+          selectedRoomId={getEntityId(selectedRoom)}
+          onSelectRoom={setSelectedRoom}
+          onCreateRoom={handleCreateRoom}
+        />
       )}
 
-      {activeNav === "properties" && <PropertyGrid properties={safeProperties} />}
+      {activeNav === "properties" && (
+        <PropertiesTab
+          properties={properties}
+          onCreateProperty={handleCreateProperty}
+        />
+      )}
 
-      {activeNav === "categories" && <CategoryGrid categories={safeCategories} />}
+      {activeNav === "categories" && (
+        <CategoriesTab
+          categories={categories}
+          onCreateCategory={handleCreateCategory}
+        />
+      )}
 
       {activeNav === "bookings" && (
-        <div className="rounded-2xl bg-base-100 text-base-content border border-base-300 p-6 text-sm text-base-content/75 shadow-sm transition-colors">
-          Bookings list component slot ({bookingsCount ?? 0} bookings).
-        </div>
+        <BookingsTab
+          bookings={bookings}
+          isLoading={bookingsLoading}
+          onRefresh={fetchBookings}
+          onApprove={handleApproveBooking}
+          onReject={handleRejectBooking}
+        />
       )}
+
+      {activeNav === "users" && <RoleManager currentUserId={currentUserId} />}
 
       <RoomDetailsDrawer
         room={selectedRoom}

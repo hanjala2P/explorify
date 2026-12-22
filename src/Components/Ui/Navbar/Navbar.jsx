@@ -13,6 +13,9 @@ import {
   User as UserIcon,
   Heart,
   LayoutDashboard,
+  Home,
+  BedDouble,
+  ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { useWishlist } from '../../../hooks/useWishlist';
@@ -40,26 +43,26 @@ const getNavLinksByRole = (role) => {
 
   if (normalized === 'admin' || normalized === 'manager') {
     return [
-      { name: 'Home', path: '/' },
-      { name: 'Dashboard', path: '/admin' },
-      { name: 'Rooms', path: '/rooms' },
-      { name: 'Bookings', path: '/my-bookings' },
+      { name: 'Home', path: '/', icon: Home },
+      { name: 'Dashboard', path: '/admin', icon: LayoutDashboard },
+      { name: 'Rooms', path: '/rooms', icon: BedDouble },
+      { name: 'Bookings', path: '/my-bookings', icon: BookmarkCheck },
     ];
   }
 
   if (normalized === 'receptionist' || normalized === 'room-keeper') {
     return [
-      { name: 'Home', path: '/' },
-      { name: 'Staff Panel', path: '/admin' },
-      { name: 'Rooms', path: '/rooms' },
+      { name: 'Home', path: '/', icon: Home },
+      { name: 'Staff Panel', path: '/admin', icon: ShieldCheck },
+      { name: 'Rooms', path: '/rooms', icon: BedDouble },
     ];
   }
 
   return [
-    { name: 'Home', path: '/' },
-    { name: 'Rooms', path: '/rooms' },
-    { name: 'Wishlist', path: WISHLIST_PATH },
-    { name: 'My Bookings', path: '/my-bookings' },
+    { name: 'Home', path: '/', icon: Home },
+    { name: 'Rooms', path: '/rooms', icon: BedDouble },
+    { name: 'Wishlist', path: WISHLIST_PATH, icon: Heart, hasCount: true },
+    { name: 'My Bookings', path: '/my-bookings', icon: BookmarkCheck },
   ];
 };
 
@@ -167,34 +170,40 @@ const Navbar = () => {
         </Link>
 
         {/* Desktop Nav Links (Role-Based) */}
-        <nav className="hidden items-center gap-6 md:flex">
-          {navLinks.map((item) => (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              className={({ isActive }) =>
-                `inline-flex items-center gap-1.5 text-sm font-medium transition ${
-                  isActive
-                    ? 'font-semibold text-primary'
-                    : 'text-base-content/75 hover:text-primary'
-                }`
-              }
-            >
-              <span>{item.name}</span>
-              {item.path === WISHLIST_PATH && (
-                <span
-                  className={`badge badge-xs font-semibold ${
-                    wishlistCount > 0 ? 'badge-primary' : 'badge-ghost'
-                  }`}
-                >
-                  {wishlistCount}
-                </span>
-              )}
-              {item.path === WISHLIST_PATH && syncing && (
-                <span className="loading loading-ring loading-xs text-primary" />
-              )}
-            </NavLink>
-          ))}
+        <nav className="hidden items-center gap-2 md:flex">
+          {navLinks.map((item) => {
+            const Icon = item.icon;
+            return (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                className={({ isActive }) =>
+                  `inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-sm font-medium transition ${
+                    isActive
+                      ? 'bg-primary/10 font-semibold text-primary'
+                      : 'text-base-content/75 hover:bg-base-200/70 hover:text-primary'
+                  }`
+                }
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{item.name}</span>
+                {item.hasCount && (
+                  <span className="ml-1 inline-flex items-center gap-1">
+                    {syncing && (
+                      <span className="loading loading-ring loading-xs text-primary" />
+                    )}
+                    <span
+                      className={`badge badge-xs font-semibold ${
+                        wishlistCount > 0 ? 'badge-primary' : 'badge-ghost'
+                      }`}
+                    >
+                      {wishlistCount}
+                    </span>
+                  </span>
+                )}
+              </NavLink>
+            );
+          })}
         </nav>
 
         {/* Right Actions */}
@@ -314,7 +323,7 @@ const Navbar = () => {
                             <Heart className="h-4 w-4 text-rose-500" />
                             Wishlist
                           </span>
-                          <span className="flex items-center gap-1.5">
+                          <span className="ml-auto flex items-center gap-1.5">
                             {syncing && (
                               <span className="loading loading-spinner loading-xs text-primary" />
                             )}
@@ -379,34 +388,40 @@ const Navbar = () => {
       {mobileMenuOpen && (
         <div className="border-t border-base-300/70 bg-base-100 px-4 py-4 md:hidden">
           <div className="flex flex-col gap-1.5">
-            {navLinks.map((item) => (
-              <NavLink
-                key={item.path}
-                to={item.path}
-                onClick={() => setMobileMenuOpen(false)}
-                className={({ isActive }) =>
-                  `flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium ${
-                    isActive ? 'bg-primary/10 text-primary' : 'hover:bg-base-200'
-                  }`
-                }
-              >
-                <span>{item.name}</span>
-                {item.path === WISHLIST_PATH && (
-                  <span className="flex items-center gap-1.5">
-                    {syncing && (
-                      <span className="loading loading-spinner loading-xs text-primary" />
-                    )}
-                    <span
-                      className={`badge badge-xs font-semibold ${
-                        wishlistCount > 0 ? 'badge-primary' : 'badge-ghost'
-                      }`}
-                    >
-                      {wishlistCount}
-                    </span>
+            {navLinks.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.path}
+                  to={item.path}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={({ isActive }) =>
+                    `flex items-center rounded-xl px-3 py-2 text-sm font-medium ${
+                      isActive ? 'bg-primary/10 text-primary' : 'hover:bg-base-200'
+                    }`
+                  }
+                >
+                  <span className="flex items-center gap-2">
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{item.name}</span>
                   </span>
-                )}
-              </NavLink>
-            ))}
+                  {item.hasCount && (
+                    <span className="ml-auto flex items-center gap-1.5">
+                      {syncing && (
+                        <span className="loading loading-spinner loading-xs text-primary" />
+                      )}
+                      <span
+                        className={`badge badge-xs font-semibold ${
+                          wishlistCount > 0 ? 'badge-primary' : 'badge-ghost'
+                        }`}
+                      >
+                        {wishlistCount}
+                      </span>
+                    </span>
+                  )}
+                </NavLink>
+              );
+            })}
 
             {!isAuthenticated ? (
               <div className="mt-2 flex gap-2">

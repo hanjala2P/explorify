@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import  { useState } from "react";
 
 const NAV_ICONS = {
   rooms: (
@@ -68,23 +68,43 @@ const NAV_ICONS = {
       <path d="M3 10h18" />
     </svg>
   ),
+  users: (
+    <svg
+      className="w-4 h-4 shrink-0"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M12 2l7 4v6c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6l7-4z" />
+      <path d="M9.5 12l1.8 1.8 3.7-3.8" />
+    </svg>
+  ),
 };
 
 export default function AdminShell({
   activeNav,
   onSelectNav,
   counts,
+  userRole,
   rightHeaderAction,
   children,
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  const isAdmin = String(userRole || "").toUpperCase() === "ADMIN";
+
   const navItems = [
     { id: "rooms", label: "Rooms", badge: counts?.rooms ?? 0 },
     { id: "properties", label: "Properties", badge: counts?.properties ?? 0 },
     { id: "categories", label: "Categories", badge: counts?.categories ?? 0 },
     { id: "bookings", label: "Bookings", badge: counts?.bookings ?? 0 },
+    ...(isAdmin
+      ? [{ id: "users", label: "Roles & Staff", badge: counts?.users ?? null }]
+      : []),
   ];
 
   return (
@@ -155,7 +175,7 @@ export default function AdminShell({
                     {!collapsed && <span className="truncate">{item.label}</span>}
                   </span>
 
-                  {!collapsed && (
+                  {!collapsed && item.badge !== null && (
                     <span
                       className={`text-xs px-2 py-0.5 rounded-full shrink-0 ${
                         active
@@ -188,7 +208,7 @@ export default function AdminShell({
               ☰
             </button>
             <h1 className="text-base sm:text-lg font-semibold capitalize truncate">
-              {activeNav} Workspace
+              {activeNav === "users" ? "Roles & Staff Workspace" : `${activeNav} Workspace`}
             </h1>
           </div>
 
