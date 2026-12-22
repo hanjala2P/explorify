@@ -115,7 +115,7 @@ export const router = createBrowserRouter([
       {
         path: 'manager',
         element: (
-          <RoleRoute allowedRoles={['ADMIN', 'MANAGER']}>
+          <RoleRoute allowedRoles={['MANAGER']}>
             {withSuspense(<ManagerDashboard />)}
           </RoleRoute>
         ),
@@ -123,7 +123,7 @@ export const router = createBrowserRouter([
       {
         path: 'receptionist',
         element: (
-          <RoleRoute allowedRoles={['ADMIN', 'MANAGER', 'RECEPTIONIST']}>
+          <RoleRoute allowedRoles={['RECEPTIONIST']}>
             {withSuspense(<ReceptionistDashboard />)}
           </RoleRoute>
         ),
@@ -131,7 +131,7 @@ export const router = createBrowserRouter([
       {
         path: 'housekeeping',
         element: (
-          <RoleRoute allowedRoles={['ADMIN', 'MANAGER', 'HOUSEKEEPING']}>
+          <RoleRoute allowedRoles={['HOUSEKEEPING']}>
             {withSuspense(<HousekeepingDashboard />)}
           </RoleRoute>
         ),
