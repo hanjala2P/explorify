@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import AdminShell from "../../Components/Admin/AdminShell";
 import { RoomDetailsDrawer } from "../../Components/Admin/RoomCard";
 import RoleManager from "../../Components/Admin/RoleManager";
+import OverviewTab from "../../Components/Admin/OverviewTab";
 import RoomsTab from "../../Components/Admin/RoomsTab";
 import PropertiesTab from "../../Components/Admin/PropertiesTab";
 import CategoriesTab from "../../Components/Admin/CategoriesTab";
@@ -85,7 +86,7 @@ export default function AdminDashboard({
 }) {
   const queryClient = useQueryClient();
 
-  const [activeNav, setActiveNav] = useState("rooms");
+  const [activeNav, setActiveNav] = useState("overview");
   const [selectedRoom, setSelectedRoom] = useState(null);
 
   const [properties, setProperties] = useState(Array.isArray(propProperties) ? propProperties : []);
@@ -296,6 +297,7 @@ export default function AdminDashboard({
   };
 
   const navTabs = [
+    { id: "overview", label: "Overview" },
     { id: "rooms", label: `Rooms (${rooms.length})` },
     { id: "properties", label: `Properties (${properties.length})` },
     { id: "categories", label: `Categories (${categories.length})` },
@@ -350,6 +352,18 @@ export default function AdminDashboard({
         >
           {toast.message}
         </div>
+      )}
+
+      {activeNav === "overview" && (
+        <OverviewTab
+          rooms={rooms}
+          properties={properties}
+          categories={categories}
+          bookings={bookings}
+          bookingsCount={bookingsCount}
+          onNavigateTab={setActiveNav}
+          onSelectRoom={setSelectedRoom}
+        />
       )}
 
       {activeNav === "rooms" && (
