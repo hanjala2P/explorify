@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import AdminShell from "../../Components/Admin/AdminShell";
 import { RoomDetailsDrawer } from "../../Components/Admin/RoomCard";
 
@@ -18,21 +18,44 @@ export default function ManagerDashboard() {
   const [selectedGuest, setSelectedGuest] = useState(null);
   const [toast, setToast] = useState(null);
 
+  const toastTimerRef = useRef(null);
+
   const showToast = useCallback((type, message) => {
     setToast({ type, message });
-    window.clearTimeout(showToast._timer);
-    showToast._timer = window.setTimeout(() => setToast(null), 4500);
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 4500);
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!selectedGuest) return;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setSelectedGuest(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedGuest]);
 
   const data = useDashboardData({ activeNav, showToast });
   const { cashLedger, walkIns } = useFrontDeskLedger();
+
+  const bookingsCount = data.bookings.length || data.bookingsCount || 0;
 
   const navTabs = [
     { id: "overview", label: "Overview" },
     { id: "rooms", label: `Rooms (${data.rooms.length})` },
     { id: "properties", label: `Properties (${data.properties.length})` },
     { id: "categories", label: `Categories (${data.categories.length})` },
-    { id: "bookings", label: `Bookings (${data.bookings.length || data.bookingsCount || 0})` },
+    { id: "bookings", label: `Bookings (${bookingsCount})` },
     { id: "tasks", label: "Staff Tasks" },
   ];
 
@@ -42,18 +65,19 @@ export default function ManagerDashboard() {
       onSelectNav={setActiveNav}
       showRoleManager={false}
       showStaffTasks={true}
+      isLoading={data.isInitialLoading}
       counts={{
         rooms: data.rooms.length,
         properties: data.properties.length,
         categories: data.categories.length,
-        bookings: data.bookings.length || data.bookingsCount || 0,
+        bookings: bookingsCount,
       }}
       rightHeaderAction={
         <div className="flex items-center gap-2">
           <span className="badge badge-primary badge-sm">Manager Ops</span>
           <button
             type="button"
-            onClick={data.refreshAll}
+            onClick={() => data.refreshAll?.()}
             className="rounded-xl border border-base-300 bg-base-100 hover:border-primary px-3 py-2 text-xs font-medium text-base-content transition"
           >
             {data.isSyncing ? "Syncing..." : "Refresh"}
@@ -125,6 +149,7 @@ export default function ManagerDashboard() {
       {activeNav === "categories" && (
         <CategoriesTab
           categories={data.categories}
+          properties={data.properties}
           onCreateCategory={data.createCategory}
         />
       )}
