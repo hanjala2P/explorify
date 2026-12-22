@@ -1,5 +1,7 @@
+import React, { lazy, Suspense } from 'react';
 import { createBrowserRouter } from 'react-router-dom';
 import RootLayout from '../Layout/RootLayout';
+import RouteErrorBoundary from './RouteErrorBoundary';
 
 // Public Pages
 import Home from '../Pages/Home/Home';
@@ -12,25 +14,41 @@ import NotFound from '../Pages/NotFound/NotFound';
 import Login from '../Pages/Auth/Login';
 import Register from '../Pages/Auth/Register';
 
-// Route Guards & Protected Pages
+// Guards & Core Protected Pages
 import ProtectedRoute from './ProtectedRoute';
-import AdminRoute from './AdminRoute';
 import RoleRoute from './RoleRoute';
 import Profile from '../Pages/Profile/Profile';
-import AdminDashboard from '../Pages/Admin/AdminDashboard';
 import Booking from '../Pages/Booking/Booking';
 import MyBookings from '../Pages/MyBookings/MyBookings';
 import BookingInvoice from '../Pages/Booking/BookingInvoice';
 
-// Staff Workspaces
-import ManagerDashboard from '../Pages/Staff/ManagerDashboard';
-import ReceptionistDashboard from '../Pages/Staff/ReceptionistDashboard';
-import HousekeepingDashboard from '../Pages/Staff/HousekeepingDashboard';
+// Lazy-loaded Workspaces
+const AdminDashboard = lazy(() => import('../Pages/Admin/AdminDashboard'));
+const ManagerDashboard = lazy(() => import('../Pages/Staff/ManagerDashboard'));
+const ReceptionistDashboard = lazy(() => import('../Pages/Staff/ReceptionistDashboard'));
+const HousekeepingDashboard = lazy(() => import('../Pages/Staff/HousekeepingDashboard'));
+
+const withSuspense = (node) => (
+  <Suspense
+    fallback={
+      <div
+        role="status"
+        aria-live="polite"
+        className="mx-auto max-w-5xl px-4 py-12 text-sm text-base-content/70"
+      >
+        Loading workspace...
+      </div>
+    }
+  >
+    {node}
+  </Suspense>
+);
 
 export const router = createBrowserRouter([
   {
     path: '/',
     element: <RootLayout />,
+    errorElement: <RouteErrorBoundary />,
     children: [
       // Public Routes
       { index: true, element: <Home /> },
@@ -85,24 +103,20 @@ export const router = createBrowserRouter([
         ),
       },
 
-      // Admin Protected Route
+      // Staff & Admin Workspaces
       {
         path: 'admin',
         element: (
-          <AdminRoute>
-            <RoleRoute allowedRoles={['ADMIN']}>
-              <AdminDashboard />
-            </RoleRoute>
-          </AdminRoute>
+          <RoleRoute allowedRoles={['ADMIN']}>
+            {withSuspense(<AdminDashboard />)}
+          </RoleRoute>
         ),
       },
-
-      // Role-Based Staff Routes
       {
         path: 'manager',
         element: (
           <RoleRoute allowedRoles={['ADMIN', 'MANAGER']}>
-            <ManagerDashboard />
+            {withSuspense(<ManagerDashboard />)}
           </RoleRoute>
         ),
       },
@@ -110,7 +124,7 @@ export const router = createBrowserRouter([
         path: 'receptionist',
         element: (
           <RoleRoute allowedRoles={['ADMIN', 'MANAGER', 'RECEPTIONIST']}>
-            <ReceptionistDashboard />
+            {withSuspense(<ReceptionistDashboard />)}
           </RoleRoute>
         ),
       },
@@ -118,7 +132,7 @@ export const router = createBrowserRouter([
         path: 'housekeeping',
         element: (
           <RoleRoute allowedRoles={['ADMIN', 'MANAGER', 'HOUSEKEEPING']}>
-            <HousekeepingDashboard />
+            {withSuspense(<HousekeepingDashboard />)}
           </RoleRoute>
         ),
       },

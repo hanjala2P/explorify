@@ -1,6 +1,7 @@
 const CASH_LEDGER_KEY = "explorify_cash_ledger_v1";
 const WALKIN_KEY = "explorify_walkin_bookings_v1";
 const REVIEW_ELIGIBILITY_KEY = "explorify_review_eligible_v1";
+const PAID_BOOKINGS_KEY = "explorify_paid_bookings_v1";
 
 const safeRead = (key) => {
   if (typeof window === "undefined") return [];
@@ -113,18 +114,45 @@ export function grantReviewEligibility({
 }) {
   const list = safeRead(REVIEW_ELIGIBILITY_KEY);
   const normalizedEmail = String(guestEmail || "").trim().toLowerCase();
-  const exists = list.some(
+  const normalizedBookingId = String(bookingId || "");
+  const normalizedRoomId = String(roomId || "");
+  const normalizedRoomNumber = String(roomNumber || "");
+
+  const matchIndex = list.findIndex(
     (item) =>
-      (bookingId && item.bookingId === bookingId) ||
-      (normalizedEmail && roomNumber && item.guestEmail === normalizedEmail && item.roomNumber === String(roomNumber))
+      (normalizedBookingId && String(item.bookingId) === normalizedBookingId) ||
+      (normalizedEmail &&
+        normalizedRoomNumber &&
+        item.guestEmail === normalizedEmail &&
+        String(item.roomNumber) === normalizedRoomNumber) ||
+      (normalizedEmail &&
+        normalizedRoomId &&
+        item.guestEmail === normalizedEmail &&
+        String(item.roomId) === normalizedRoomId)
   );
-  if (exists) return list;
+
+  if (matchIndex !== -1) {
+    const existing = list[matchIndex];
+    const updated = {
+      ...existing,
+      bookingId: existing.bookingId || normalizedBookingId,
+      roomId: existing.roomId || normalizedRoomId,
+      roomNumber: existing.roomNumber || normalizedRoomNumber,
+      guestEmail: existing.guestEmail || normalizedEmail,
+      guestName: existing.guestName || guestName,
+      eligible: true,
+      unlockedAt: existing.unlockedAt || new Date().toISOString(),
+    };
+    const next = list.map((item, idx) => (idx === matchIndex ? updated : item));
+    safeWrite(REVIEW_ELIGIBILITY_KEY, next, "frontdesk:updated");
+    return next;
+  }
 
   const entry = {
-    id: `rev_${Date.now()}`,
-    bookingId: String(bookingId || ""),
-    roomId: String(roomId || ""),
-    roomNumber: String(roomNumber || ""),
+    id: `rev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    bookingId: normalizedBookingId,
+    roomId: normalizedRoomId,
+    roomNumber: normalizedRoomNumber,
     guestEmail: normalizedEmail,
     guestName,
     eligible: true,
@@ -135,14 +163,98 @@ export function grantReviewEligibility({
   return next;
 }
 
+export function markBookingPaidAndEligible({
+  bookingId,
+  roomId = "",
+  roomNumber = "",
+  guestEmail = "",
+  guestName = "",
+  amount = 0,
+  method = "ONLINE_PAID",
+}) {
+  const paidList = safeRead(PAID_BOOKINGS_KEY);
+  const normalizedEmail = String(guestEmail || "").trim().toLowerCase();
+  const normalizedBookingId = String(bookingId || "");
+  const normalizedRoomId = String(roomId || "");
+  const normalizedRoomNumber = String(roomNumber || "");
+
+  const record = {
+    id: `pay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    bookingId: normalizedBookingId,
+    roomId: normalizedRoomId,
+    roomNumber: normalizedRoomNumber,
+    guestEmail: normalizedEmail,
+    guestName: String(guestName || "").trim(),
+    amount: Number(amount) || 0,
+    method,
+    paid: true,
+    paidAt: new Date().toISOString(),
+  };
+
+  const filtered = paidList.filter(
+    (p) =>
+      !(
+        (normalizedBookingId && String(p.bookingId) === normalizedBookingId) ||
+        (normalizedEmail &&
+          normalizedRoomId &&
+          p.guestEmail === normalizedEmail &&
+          String(p.roomId) === normalizedRoomId)
+      )
+  );
+
+  safeWrite(PAID_BOOKINGS_KEY, [record, ...filtered], "frontdesk:updated");
+
+  grantReviewEligibility({
+    bookingId: normalizedBookingId,
+    roomId: normalizedRoomId,
+    roomNumber: normalizedRoomNumber,
+    guestEmail: normalizedEmail,
+    guestName: record.guestName,
+  });
+
+  return record;
+}
+
+export function readPaidBookings() {
+  return safeRead(PAID_BOOKINGS_KEY);
+}
+
+export function hasPaidForRoom({
+  bookingId = "",
+  roomId = "",
+  roomNumber = "",
+  guestEmail = "",
+}) {
+  const paidList = safeRead(PAID_BOOKINGS_KEY);
+  const normalizedEmail = String(guestEmail || "").trim().toLowerCase();
+
+  return paidList.some((p) => {
+    if (!p?.paid) return false;
+    if (bookingId && String(p.bookingId) === String(bookingId)) return true;
+    const sameGuest = normalizedEmail ? p.guestEmail === normalizedEmail : true;
+    if (!sameGuest) return false;
+    if (roomId && String(p.roomId) === String(roomId)) return true;
+    if (roomNumber && String(p.roomNumber) === String(roomNumber)) return true;
+    return false;
+  });
+}
+
 export function canGuestLeaveReview({ bookingId, roomId, roomNumber, guestEmail }) {
+  if (hasPaidForRoom({ bookingId, roomId, roomNumber, guestEmail })) {
+    return true;
+  }
+
   const list = safeRead(REVIEW_ELIGIBILITY_KEY);
   const normalizedEmail = String(guestEmail || "").trim().toLowerCase();
   return list.some(
     (item) =>
       item.eligible &&
-      ((bookingId && item.bookingId === String(bookingId)) ||
-        (roomId && item.roomId === String(roomId) && (!normalizedEmail || item.guestEmail === normalizedEmail)) ||
-        (roomNumber && item.roomNumber === String(roomNumber) && (!normalizedEmail || item.guestEmail === normalizedEmail)))
+      ((bookingId && String(item.bookingId) === String(bookingId)) ||
+        (roomId &&
+          String(item.roomId) === String(roomId) &&
+          (!normalizedEmail || item.guestEmail === normalizedEmail)) ||
+        (roomNumber &&
+          String(item.roomNumber) === String(roomNumber) &&
+          (!normalizedEmail || item.guestEmail === normalizedEmail)))
   );
 }

@@ -1,4 +1,11 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useCallback,
+  useRef,
+} from 'react';
 import { signInWithPopup } from 'firebase/auth';
 import { auth, googleProvider } from '../config/firebase';
 import { authApi } from '../api/authApi';
@@ -6,6 +13,8 @@ import { userApi } from '../api/userApi';
 
 const AuthContext = createContext(null);
 const GOOGLE_PHOTO_KEY = 'googlePhotoURL';
+const ACCESS_TOKEN_KEY = 'accessToken';
+const REFRESH_TOKEN_KEY = 'refreshToken';
 
 const extractPayload = (res) => res?.data?.data ?? res?.data ?? {};
 
@@ -21,31 +30,73 @@ const getErrorMessage = (err, fallback = 'Something went wrong. Please try again
   return fieldErrors || data?.message || err?.message || fallback;
 };
 
+const isSafeHttpUrl = (value) => {
+  if (typeof value !== 'string' || !value.trim()) return false;
+  try {
+    const parsed = new URL(value.trim());
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+};
+
+const getAccessToken = () => {
+  if (typeof window === 'undefined') return '';
+  try {
+    return localStorage.getItem(ACCESS_TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+};
+
 const saveTokens = ({ accessToken, refreshToken }) => {
-  if (accessToken) localStorage.setItem('accessToken', accessToken);
-  if (refreshToken) localStorage.setItem('refreshToken', refreshToken);
+  if (typeof window === 'undefined') return;
+  try {
+    if (accessToken) localStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
+    if (refreshToken) localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+  } catch {
+    // Ignore storage quota/privacy errors
+  }
 };
 
 const clearTokens = () => {
-  localStorage.removeItem('accessToken');
-  localStorage.removeItem('refreshToken');
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(ACCESS_TOKEN_KEY);
+    localStorage.removeItem(REFRESH_TOKEN_KEY);
+  } catch {
+    // Ignore storage errors
+  }
 };
 
 const getSavedGooglePhoto = () => {
   if (typeof window === 'undefined') return '';
-  return sessionStorage.getItem(GOOGLE_PHOTO_KEY) || '';
+  try {
+    const raw = sessionStorage.getItem(GOOGLE_PHOTO_KEY) || '';
+    return isSafeHttpUrl(raw) ? raw : '';
+  } catch {
+    return '';
+  }
 };
 
 const saveGooglePhoto = (photoURL) => {
   if (typeof window === 'undefined') return;
-  if (photoURL) {
-    sessionStorage.setItem(GOOGLE_PHOTO_KEY, photoURL);
+  try {
+    if (isSafeHttpUrl(photoURL)) {
+      sessionStorage.setItem(GOOGLE_PHOTO_KEY, photoURL.trim());
+    }
+  } catch {
+    // Ignore storage errors
   }
 };
 
 const clearGooglePhoto = () => {
   if (typeof window === 'undefined') return;
-  sessionStorage.removeItem(GOOGLE_PHOTO_KEY);
+  try {
+    sessionStorage.removeItem(GOOGLE_PHOTO_KEY);
+  } catch {
+    // Ignore storage errors
+  }
 };
 
 const normalizeRole = (role) => {
@@ -55,7 +106,8 @@ const normalizeRole = (role) => {
 
 const normalizeUser = (rawUser, fallbackPhoto = '') => {
   if (!rawUser) return null;
-  const resolvedPhoto = rawUser.avatar || rawUser.photoURL || fallbackPhoto || '';
+  const candidatePhoto = rawUser.avatar || rawUser.photoURL || fallbackPhoto || '';
+  const resolvedPhoto = isSafeHttpUrl(candidatePhoto) ? candidatePhoto : '';
   return {
     ...rawUser,
     role: normalizeRole(rawUser.role),
@@ -67,42 +119,52 @@ const normalizeUser = (rawUser, fallbackPhoto = '') => {
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const sessionSeqRef = useRef(0);
 
   const clearSession = useCallback(() => {
+    sessionSeqRef.current += 1;
     clearTokens();
     clearGooglePhoto();
     setUser(null);
   }, []);
 
   const refreshUser = useCallback(async () => {
-    const token = localStorage.getItem('accessToken');
+    const token = getAccessToken();
     if (!token) {
       setUser(null);
       return null;
     }
 
+    const seq = ++sessionSeqRef.current;
     try {
       const res = await authApi.getMe();
+      if (seq !== sessionSeqRef.current) return null;
       const payload = extractPayload(res);
       const currentUser = payload?.user ?? payload;
       const normalized = normalizeUser(currentUser, getSavedGooglePhoto());
       setUser(normalized);
       return normalized;
     } catch {
-      clearSession();
+      if (seq === sessionSeqRef.current) {
+        clearSession();
+      }
       return null;
     }
   }, [clearSession]);
 
   useEffect(() => {
+    let active = true;
     const initAuth = async () => {
       try {
         await refreshUser();
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
     initAuth();
+    return () => {
+      active = false;
+    };
   }, [refreshUser]);
 
   useEffect(() => {
@@ -149,16 +211,20 @@ export const AuthProvider = ({ children }) => {
     try {
       const res = await authApi.verifyLoginOtp({
         email: email.trim().toLowerCase(),
-        otp: otp.trim(),
+        otp: String(otp || '').trim(),
       });
       const payload = extractPayload(res);
+      const accessToken = payload.accessToken || payload.token;
 
-      saveTokens({
-        accessToken: payload.accessToken || payload.token,
-        refreshToken: payload.refreshToken,
-      });
+      if (accessToken) {
+        saveTokens({
+          accessToken,
+          refreshToken: payload.refreshToken,
+        });
+      }
 
-      const currentUser = payload.user || (await refreshUser());
+      const currentUser =
+        payload.user || (getAccessToken() ? await refreshUser() : null);
       const normalized = normalizeUser(currentUser, getSavedGooglePhoto());
       setUser(normalized);
       return normalized;
@@ -171,7 +237,9 @@ export const AuthProvider = ({ children }) => {
     try {
       const result = await signInWithPopup(auth, googleProvider);
       const idToken = await result.user.getIdToken();
-      const googlePhoto = result.user.photoURL || '';
+      const googlePhoto = isSafeHttpUrl(result.user.photoURL)
+        ? result.user.photoURL
+        : '';
       saveGooglePhoto(googlePhoto);
 
       const res = await authApi.googleLogin({
@@ -190,7 +258,8 @@ export const AuthProvider = ({ children }) => {
         });
       }
 
-      const rawUser = payload.user || (await refreshUser());
+      const rawUser =
+        payload.user || (getAccessToken() ? await refreshUser() : null);
       const normalized = normalizeUser(
         {
           ...rawUser,
@@ -242,7 +311,7 @@ export const AuthProvider = ({ children }) => {
     try {
       const res = await authApi.verifyOtp({
         email: email.trim().toLowerCase(),
-        otp: otp.trim(),
+        otp: String(otp || '').trim(),
       });
       const payload = extractPayload(res);
 
@@ -266,7 +335,11 @@ export const AuthProvider = ({ children }) => {
 
   const resendOtp = async (data) => {
     try {
-      const res = await authApi.resendOtp(data);
+      const normalized = {
+        ...data,
+        ...(data?.email ? { email: String(data.email).trim().toLowerCase() } : {}),
+      };
+      const res = await authApi.resendOtp(normalized);
       return extractPayload(res);
     } catch (err) {
       throw new Error(getErrorMessage(err, 'Could not resend OTP.'));
@@ -276,7 +349,7 @@ export const AuthProvider = ({ children }) => {
   const forgotPassword = async (email) => {
     try {
       const res = await authApi.forgotPassword({
-        email: email.trim().toLowerCase(),
+        email: String(email || '').trim().toLowerCase(),
       });
       return extractPayload(res);
     } catch (err) {
@@ -288,7 +361,7 @@ export const AuthProvider = ({ children }) => {
     try {
       const res = await authApi.verifyResetOtp({
         email: email.trim().toLowerCase(),
-        otp: otp.trim(),
+        otp: String(otp || '').trim(),
       });
       return extractPayload(res);
     } catch (err) {
@@ -319,9 +392,10 @@ export const AuthProvider = ({ children }) => {
 
       const payload = extractPayload(res);
       const updatedUser = payload?.user ?? payload;
-      const nextAvatar = updatedUser?.avatar || (typeof data?.avatar === 'string' ? data.avatar : '');
+      const nextAvatar =
+        updatedUser?.avatar || (typeof data?.avatar === 'string' ? data.avatar : '');
 
-      if (nextAvatar && !nextAvatar.startsWith('data:')) {
+      if (isSafeHttpUrl(nextAvatar)) {
         saveGooglePhoto(nextAvatar);
       }
 
@@ -346,7 +420,7 @@ export const AuthProvider = ({ children }) => {
     try {
       await authApi.logout();
     } catch {
-      // ব্যাকএন্ড এরর দিলেও লোকাল সেশন পরিষ্কার করে দেব
+      // Clear local session even if server logout fails
     } finally {
       clearSession();
       if (typeof window !== 'undefined') {

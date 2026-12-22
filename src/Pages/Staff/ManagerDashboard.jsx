@@ -1,18 +1,21 @@
 import React, { useCallback, useState } from "react";
 import AdminShell from "../../Components/Admin/AdminShell";
 import { RoomDetailsDrawer } from "../../Components/Admin/RoomCard";
+
 import OverviewTab from "../../Components/Admin/OverviewTab";
 import RoomsTab from "../../Components/Admin/RoomsTab";
 import PropertiesTab from "../../Components/Admin/PropertiesTab";
 import CategoriesTab from "../../Components/Admin/CategoriesTab";
 import BookingsTab from "../../Components/Admin/BookingsTab";
-
-import { useDashboardData, getEntityId } from "../../hooks/useDashboardData";
 import StaffTasksTab from "../../Components/Admin/StaffTasksTab";
+import { useDashboardData, getEntityId } from "../../hooks/useDashboardData";
+import { useFrontDeskLedger } from "../../hooks/useFrontDeskLedger";
+import GuestDetailsDrawer from "./GuestDetailsDrawer";
 
 export default function ManagerDashboard() {
   const [activeNav, setActiveNav] = useState("overview");
   const [selectedRoom, setSelectedRoom] = useState(null);
+  const [selectedGuest, setSelectedGuest] = useState(null);
   const [toast, setToast] = useState(null);
 
   const showToast = useCallback((type, message) => {
@@ -22,6 +25,7 @@ export default function ManagerDashboard() {
   }, []);
 
   const data = useDashboardData({ activeNav, showToast });
+  const { cashLedger, walkIns } = useFrontDeskLedger();
 
   const navTabs = [
     { id: "overview", label: "Overview" },
@@ -93,6 +97,7 @@ export default function ManagerDashboard() {
           categories={data.categories}
           bookings={data.bookings}
           bookingsCount={data.bookingsCount}
+          showRoleManager={false}
           onNavigateTab={setActiveNav}
           onSelectRoom={setSelectedRoom}
         />
@@ -131,6 +136,7 @@ export default function ManagerDashboard() {
           onRefresh={data.bookingsQuery.refetch}
           onApprove={data.approveBooking}
           onReject={data.rejectBooking}
+          onSelectGuest={setSelectedGuest}
         />
       )}
 
@@ -144,6 +150,15 @@ export default function ManagerDashboard() {
             setSelectedRoom((prev) => (getEntityId(prev) === deletedId ? null : prev));
           })
         }
+      />
+
+      <GuestDetailsDrawer
+        guest={selectedGuest}
+        bookings={data.bookings}
+        walkIns={walkIns}
+        cashLedger={cashLedger}
+        canConfirm={false}
+        onClose={() => setSelectedGuest(null)}
       />
     </AdminShell>
   );

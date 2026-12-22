@@ -20,19 +20,60 @@ import {
 import { useAuth } from '../../../context/AuthContext';
 import { useWishlist } from '../../../hooks/useWishlist';
 
-const STAFF_ROLES = ['admin', 'manager', 'receptionist', 'room-keeper', 'housekeeping'];
 const WISHLIST_PATH = '/wishlist';
+const GOOGLE_PHOTO_KEY = 'googlePhotoURL';
+
+const ROLE_ALIASES = {
+  'ROOM-KEEPER': 'HOUSEKEEPING',
+  ROOM_KEEPER: 'HOUSEKEEPING',
+  USER: 'GUEST',
+};
+
+const STAFF_ROLES = new Set(['ADMIN', 'MANAGER', 'RECEPTIONIST', 'HOUSEKEEPING']);
+
+const canonicalRole = (role) => {
+  const normalized = String(role || 'GUEST').trim().toUpperCase();
+  return ROLE_ALIASES[normalized] || normalized;
+};
+
+const isSafeHttpUrl = (value) => {
+  if (typeof value !== 'string' || !value.trim()) return false;
+  try {
+    const parsed = new URL(value.trim());
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+};
+
+const getSavedGooglePhoto = () => {
+  if (typeof window === 'undefined') return '';
+  try {
+    const raw = sessionStorage.getItem(GOOGLE_PHOTO_KEY) || '';
+    return isSafeHttpUrl(raw) ? raw : '';
+  } catch {
+    return '';
+  }
+};
+
+const clearSavedGooglePhoto = () => {
+  if (typeof window === 'undefined') return;
+  try {
+    sessionStorage.removeItem(GOOGLE_PHOTO_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+};
 
 const getDashboardPath = (role) => {
-  switch ((role || '').toLowerCase()) {
-    case 'admin':
+  switch (canonicalRole(role)) {
+    case 'ADMIN':
       return '/admin';
-    case 'manager':
+    case 'MANAGER':
       return '/manager';
-    case 'receptionist':
+    case 'RECEPTIONIST':
       return '/receptionist';
-    case 'room-keeper':
-    case 'housekeeping':
+    case 'HOUSEKEEPING':
       return '/housekeeping';
     default:
       return '/';
@@ -40,15 +81,14 @@ const getDashboardPath = (role) => {
 };
 
 const getRoleBadge = (role) => {
-  switch (role) {
-    case 'admin':
+  switch (canonicalRole(role)) {
+    case 'ADMIN':
       return { label: 'Admin', className: 'badge-error' };
-    case 'manager':
+    case 'MANAGER':
       return { label: 'Manager', className: 'badge-primary' };
-    case 'receptionist':
+    case 'RECEPTIONIST':
       return { label: 'Receptionist', className: 'badge-info' };
-    case 'room-keeper':
-    case 'housekeeping':
+    case 'HOUSEKEEPING':
       return { label: 'Room Keeper', className: 'badge-warning' };
     default:
       return { label: 'Guest', className: 'badge-ghost' };
@@ -56,10 +96,10 @@ const getRoleBadge = (role) => {
 };
 
 const getNavLinksByRole = (role) => {
-  const normalized = (role || 'guest').toLowerCase();
+  const normalized = canonicalRole(role);
   const dashboardPath = getDashboardPath(normalized);
 
-  if (normalized === 'admin' || normalized === 'manager') {
+  if (normalized === 'ADMIN' || normalized === 'MANAGER') {
     return [
       { name: 'Home', path: '/', icon: Home },
       { name: 'Dashboard', path: dashboardPath, icon: LayoutDashboard },
@@ -68,11 +108,7 @@ const getNavLinksByRole = (role) => {
     ];
   }
 
-  if (
-    normalized === 'receptionist' ||
-    normalized === 'room-keeper' ||
-    normalized === 'housekeeping'
-  ) {
+  if (normalized === 'RECEPTIONIST' || normalized === 'HOUSEKEEPING') {
     return [
       { name: 'Home', path: '/', icon: Home },
       { name: 'Staff Panel', path: dashboardPath, icon: ShieldCheck },
@@ -101,19 +137,24 @@ const Navbar = () => {
   const [profileOpen, setProfileOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [avatarFailed, setAvatarFailed] = useState(false);
-  const [theme, setTheme] = useState(() => localStorage.getItem('explorify-theme') || 'light');
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem('explorify-theme') || 'light';
+    } catch {
+      return 'light';
+    }
+  });
 
-  const userRole = (user?.role || 'guest').toLowerCase();
-  const isStaff = isAuthenticated && STAFF_ROLES.includes(userRole);
+  const userRole = canonicalRole(user?.role);
+  const isStaff = isAuthenticated && STAFF_ROLES.has(userRole);
   const dashboardPath = getDashboardPath(userRole);
   const roleBadge = getRoleBadge(userRole);
-  const navLinks = getNavLinksByRole(isAuthenticated ? userRole : 'guest');
+  const navLinks = getNavLinksByRole(isAuthenticated ? userRole : 'GUEST');
   const wishlistCount = Array.isArray(wishlist) ? wishlist.length : 0;
 
   const displayName = user?.fullName || user?.name || user?.email?.split('@')[0] || 'User';
-  const fallbackPhoto =
-    typeof window !== 'undefined' ? sessionStorage.getItem('googlePhotoURL') || '' : '';
-  const avatarUrl = user?.avatar || user?.photoURL || fallbackPhoto;
+  const candidateAvatar = user?.avatar || user?.photoURL || getSavedGooglePhoto();
+  const avatarUrl = isSafeHttpUrl(candidateAvatar) ? candidateAvatar : '';
   const initials = displayName.charAt(0).toUpperCase();
 
   useEffect(() => {
@@ -122,7 +163,11 @@ const Navbar = () => {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('explorify-theme', theme);
+    try {
+      localStorage.setItem('explorify-theme', theme);
+    } catch {
+      // Ignore storage errors
+    }
   }, [theme]);
 
   useEffect(() => {
@@ -171,7 +216,7 @@ const Navbar = () => {
   const handleLogout = async () => {
     setProfileOpen(false);
     setMobileMenuOpen(false);
-    sessionStorage.removeItem('googlePhotoURL');
+    clearSavedGooglePhoto();
     await logout();
     navigate('/login', { replace: true });
   };
@@ -179,7 +224,6 @@ const Navbar = () => {
   return (
     <header className="sticky top-0 z-50 border-b border-base-300/70 bg-base-100/90 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        {/* Brand Logo */}
         <Link to="/" className="flex items-center gap-2 text-lg font-bold tracking-tight">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-content">
             <Compass className="h-5 w-5" />
@@ -192,14 +236,14 @@ const Navbar = () => {
           )}
         </Link>
 
-        {/* Desktop Nav Links (Role-Based) */}
         <nav className="hidden items-center gap-2 md:flex">
           {navLinks.map((item) => {
             const Icon = item.icon;
             return (
               <NavLink
-                key={item.path}
+                key={`${item.path}-${item.name}`}
                 to={item.path}
+                end={item.path === '/'}
                 className={({ isActive }) =>
                   `inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-sm font-medium transition ${
                     isActive
@@ -229,9 +273,7 @@ const Navbar = () => {
           })}
         </nav>
 
-        {/* Right Actions */}
         <div className="flex items-center gap-2">
-          {/* Quick Search */}
           <button
             type="button"
             onClick={() => {
@@ -240,6 +282,7 @@ const Navbar = () => {
               setProfileOpen(false);
             }}
             aria-label="Search stays"
+            aria-expanded={searchOpen}
             className={`btn btn-ghost btn-sm gap-1.5 rounded-xl border ${
               searchOpen
                 ? 'border-primary bg-primary/10 text-primary'
@@ -250,7 +293,6 @@ const Navbar = () => {
             <span className="hidden text-xs font-medium sm:inline">Search</span>
           </button>
 
-          {/* Theme Toggle */}
           <button
             type="button"
             onClick={toggleTheme}
@@ -260,7 +302,6 @@ const Navbar = () => {
             {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
           </button>
 
-          {/* Auth / Profile Menu */}
           {loading ? (
             <div className="h-9 w-24 animate-pulse rounded-xl bg-base-300" />
           ) : !isAuthenticated ? (
@@ -276,6 +317,8 @@ const Navbar = () => {
             <div ref={profileRef} className="relative">
               <button
                 type="button"
+                aria-haspopup="menu"
+                aria-expanded={profileOpen}
                 onClick={() => {
                   setProfileOpen((prev) => !prev);
                   setSearchOpen(false);
@@ -299,7 +342,10 @@ const Navbar = () => {
               </button>
 
               {profileOpen && (
-                <div className="absolute right-0 z-50 mt-2 w-60 rounded-2xl border border-base-300 bg-base-100 p-2 shadow-xl">
+                <div
+                  role="menu"
+                  className="absolute right-0 z-50 mt-2 w-60 rounded-2xl border border-base-300 bg-base-100 p-2 shadow-xl"
+                >
                   <div className="border-b border-base-200 px-3 py-2.5">
                     <p className="truncate text-sm font-semibold">{displayName}</p>
                     <p className="truncate text-xs text-base-content/65">{user?.email}</p>
@@ -311,6 +357,7 @@ const Navbar = () => {
                   <div className="mt-1 flex flex-col gap-1 text-sm">
                     <Link
                       to="/profile"
+                      role="menuitem"
                       onClick={() => setProfileOpen(false)}
                       className="flex items-center gap-2 rounded-xl px-3 py-2 hover:bg-base-200"
                     >
@@ -321,6 +368,7 @@ const Navbar = () => {
                     {isStaff ? (
                       <Link
                         to={dashboardPath}
+                        role="menuitem"
                         onClick={() => setProfileOpen(false)}
                         className="flex items-center gap-2 rounded-xl px-3 py-2 hover:bg-base-200"
                       >
@@ -331,6 +379,7 @@ const Navbar = () => {
                       <>
                         <Link
                           to="/my-bookings"
+                          role="menuitem"
                           onClick={() => setProfileOpen(false)}
                           className="flex items-center gap-2 rounded-xl px-3 py-2 hover:bg-base-200"
                         >
@@ -339,6 +388,7 @@ const Navbar = () => {
                         </Link>
                         <Link
                           to={WISHLIST_PATH}
+                          role="menuitem"
                           onClick={() => setProfileOpen(false)}
                           className="flex items-center justify-between rounded-xl px-3 py-2 hover:bg-base-200"
                         >
@@ -360,6 +410,7 @@ const Navbar = () => {
 
                     <button
                       type="button"
+                      role="menuitem"
                       onClick={handleLogout}
                       className="flex items-center gap-2 rounded-xl px-3 py-2 text-left text-error hover:bg-error/10"
                     >
@@ -372,7 +423,6 @@ const Navbar = () => {
             </div>
           )}
 
-          {/* Mobile Menu Button */}
           <button
             type="button"
             onClick={() => {
@@ -381,6 +431,7 @@ const Navbar = () => {
               setProfileOpen(false);
             }}
             aria-label="Toggle menu"
+            aria-expanded={mobileMenuOpen}
             className="btn btn-ghost btn-sm btn-square rounded-xl md:hidden"
           >
             {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -388,7 +439,6 @@ const Navbar = () => {
         </div>
       </div>
 
-      {/* Expandable Search Bar */}
       {searchOpen && (
         <div className="border-t border-base-300/70 bg-base-100 px-4 py-3 sm:px-6 lg:px-8">
           <form onSubmit={handleSearchSubmit} className="mx-auto flex max-w-2xl gap-2">
@@ -407,7 +457,6 @@ const Navbar = () => {
         </div>
       )}
 
-      {/* Mobile Nav Drawer */}
       {mobileMenuOpen && (
         <div className="border-t border-base-300/70 bg-base-100 px-4 py-4 md:hidden">
           <div className="flex flex-col gap-1.5">
@@ -415,8 +464,9 @@ const Navbar = () => {
               const Icon = item.icon;
               return (
                 <NavLink
-                  key={item.path}
+                  key={`${item.path}-${item.name}`}
                   to={item.path}
+                  end={item.path === '/'}
                   onClick={() => setMobileMenuOpen(false)}
                   className={({ isActive }) =>
                     `flex items-center rounded-xl px-3 py-2 text-sm font-medium ${

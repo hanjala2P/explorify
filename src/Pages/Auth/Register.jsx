@@ -15,8 +15,23 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 
+const ROLE_REDIRECT_MAP = {
+  ADMIN: '/admin',
+  MANAGER: '/manager',
+  RECEPTIONIST: '/receptionist',
+  HOUSEKEEPING: '/housekeeping',
+  ROOM_KEEPER: '/housekeeping',
+  'ROOM-KEEPER': '/housekeeping',
+  GUEST: '/',
+};
+
+const resolveRoleRoute = (role) => {
+  const normalized = String(role || 'GUEST').trim().toUpperCase();
+  return ROLE_REDIRECT_MAP[normalized] || '/';
+};
+
 const Register = () => {
-  const { register, verifyOtp, resendOtp, loginWithGoogle } = useAuth();
+  const { user, register, verifyOtp, resendOtp, loginWithGoogle } = useAuth();
   const { toast, openModal } = useToast();
   const navigate = useNavigate();
 
@@ -32,10 +47,33 @@ const Register = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const normalizedName = fullName.trim();
+  const normalizedEmail = email.trim().toLowerCase();
+
+  const resetMessages = () => {
     setErrorMsg('');
     setInfoMsg('');
+  };
+
+  const resolveAuthTarget = (authResult) => {
+    const role =
+      authResult?.user?.role ??
+      authResult?.data?.user?.role ??
+      authResult?.role ??
+      user?.role;
+    return resolveRoleRoute(role);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    resetMessages();
+
+    if (normalizedName.length < 2) {
+      const msg = 'Full name must be at least 2 characters.';
+      setErrorMsg(msg);
+      toast.error(msg, 'Invalid Name');
+      return;
+    }
 
     if (password.length < 8) {
       const msg = 'Password must be at least 8 characters.';
@@ -46,20 +84,27 @@ const Register = () => {
 
     setIsSubmitting(true);
     try {
-      const res = await register({ fullName, email, password });
+      const res = await register({
+        fullName: normalizedName,
+        email: normalizedEmail,
+        password,
+      });
       if (res?.requiresOtp) {
+        setOtp('');
+        setShowPassword(false);
         setStep('otp');
         const msg = 'We sent a verification OTP to your email.';
         setInfoMsg(msg);
         toast.info(msg, 'Verify Email');
       } else {
+        const target = resolveAuthTarget(res);
         toast.success('Account created and signed in!', 'Welcome to Explorify');
         openModal({
           type: 'success',
           title: 'Account Created',
           message: 'Your account is ready and you are now signed in.',
           confirmText: 'Continue',
-          onConfirm: () => navigate('/', { replace: true }),
+          onConfirm: () => navigate(target, { replace: true }),
         });
       }
     } catch (err) {
@@ -72,13 +117,13 @@ const Register = () => {
   };
 
   const handleGoogleRegister = async () => {
-    setErrorMsg('');
-    setInfoMsg('');
+    resetMessages();
     setIsGoogleLoading(true);
     try {
-      await loginWithGoogle();
+      const res = await loginWithGoogle();
+      const target = resolveAuthTarget(res);
       toast.success('Account connected with Google!', 'Welcome to Explorify');
-      navigate('/', { replace: true });
+      navigate(target, { replace: true });
     } catch (err) {
       const msg = err?.message || 'Google sign-up failed.';
       setErrorMsg(msg);
@@ -90,18 +135,18 @@ const Register = () => {
 
   const handleVerifyOtp = async (e) => {
     e.preventDefault();
-    setErrorMsg('');
-    setInfoMsg('');
+    resetMessages();
     setIsSubmitting(true);
     try {
-      await verifyOtp({ email, otp });
+      const res = await verifyOtp({ email: normalizedEmail, otp: otp.trim() });
+      const target = resolveAuthTarget(res);
       toast.success('Email verified successfully!', 'Welcome to Explorify');
       openModal({
         type: 'success',
         title: 'Email Verified',
         message: 'Your account has been verified and you are now signed in.',
         confirmText: 'Continue',
-        onConfirm: () => navigate('/', { replace: true }),
+        onConfirm: () => navigate(target, { replace: true }),
       });
     } catch (err) {
       const msg = err?.message || 'Invalid or expired OTP.';
@@ -113,11 +158,10 @@ const Register = () => {
   };
 
   const handleResend = async () => {
-    setErrorMsg('');
-    setInfoMsg('');
+    resetMessages();
     setIsSubmitting(true);
     try {
-      await resendOtp({ email: email.trim().toLowerCase(), purpose: 'verify' });
+      await resendOtp({ email: normalizedEmail, purpose: 'verify' });
       const msg = 'A new OTP has been sent to your email.';
       setInfoMsg(msg);
       toast.success(msg, 'OTP Resent');
@@ -148,7 +192,7 @@ const Register = () => {
             <p className="mt-1 text-sm text-base-content/70">
               {step === 'register'
                 ? 'Join Explorify to book suites, hostel pods, and manage trips.'
-                : `Enter the OTP sent to ${email}`}
+                : `Enter the OTP sent to ${normalizedEmail || email}`}
             </p>
           </div>
 
@@ -174,6 +218,7 @@ const Register = () => {
                   </label>
                   <input
                     type="text"
+                    autoComplete="name"
                     required
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
@@ -189,6 +234,7 @@ const Register = () => {
                   </label>
                   <input
                     type="email"
+                    autoComplete="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -205,6 +251,7 @@ const Register = () => {
                   <div className="relative">
                     <input
                       type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
                       required
                       minLength={8}
                       value={password}
@@ -254,6 +301,7 @@ const Register = () => {
                 <input
                   type="text"
                   inputMode="numeric"
+                  autoComplete="one-time-code"
                   required
                   value={otp}
                   onChange={(e) => setOtp(e.target.value)}
@@ -275,8 +323,8 @@ const Register = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    setErrorMsg('');
-                    setInfoMsg('');
+                    resetMessages();
+                    setShowPassword(false);
                     setStep('register');
                   }}
                   className="inline-flex items-center gap-1 font-semibold text-base-content/70 hover:text-primary"

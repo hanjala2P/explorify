@@ -6,6 +6,7 @@ import {
   FolderKanban,
   CalendarCheck,
   ClipboardList,
+  Wallet,
   ShieldCheck,
   ChevronLeft,
   ChevronRight,
@@ -25,6 +26,13 @@ const NAV_ITEMS = [
     managerOnly: true,
   },
   {
+    id: "earnings",
+    label: "Earnings",
+    icon: Wallet,
+    countKey: null,
+    adminOnly: true,
+  },
+  {
     id: "users",
     label: "Roles & Staff",
     icon: ShieldCheck,
@@ -40,14 +48,30 @@ const WORKSPACE_TITLES = {
   categories: "Categories Workspace",
   bookings: "Bookings Workspace",
   tasks: "Staff Tasks Workspace",
+  earnings: "Earnings Workspace",
   users: "Roles & Staff Workspace",
 };
+
+const AdminWorkspaceSkeleton = () => (
+  <div className="space-y-6">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {[1, 2, 3, 4].map((n) => (
+        <div
+          key={n}
+          className="h-28 animate-pulse rounded-2xl border border-base-300 bg-base-100 p-5"
+        />
+      ))}
+    </div>
+    <div className="h-72 animate-pulse rounded-2xl border border-base-300 bg-base-100 p-5" />
+  </div>
+);
 
 export default function AdminShell({
   activeNav = "overview",
   onSelectNav,
   showRoleManager = true,
   showStaffTasks = false,
+  isLoading = true,
   counts = {},
   rightHeaderAction = null,
   children,
@@ -58,20 +82,24 @@ export default function AdminShell({
     () =>
       NAV_ITEMS.filter((item) => {
         if (item.adminOnly) return showRoleManager;
-        if (item.managerOnly) return showStaffTasks;
+        if (item.managerOnly) return !showRoleManager && showStaffTasks;
         return true;
       }),
     [showRoleManager, showStaffTasks]
   );
 
+  const safeActiveNav = visibleNavItems.some((item) => item.id === activeNav)
+    ? activeNav
+    : "overview";
+
   const headerTitle =
-    !showRoleManager && activeNav === "overview"
+    !showRoleManager && safeActiveNav === "overview"
       ? "Manager Workspace"
-      : WORKSPACE_TITLES[activeNav] ||
+      : WORKSPACE_TITLES[safeActiveNav] ||
         (showRoleManager ? "Admin Workspace" : "Manager Workspace");
 
   return (
-    <div className="min-h-screen bg-base-200/40 text-base-content flex">
+    <div className="flex min-h-screen bg-base-200/40 text-base-content">
       <aside
         className={`shrink-0 border-r border-base-300 bg-base-100 transition-all duration-200 ${
           collapsed ? "w-20" : "w-60"
@@ -92,7 +120,7 @@ export default function AdminShell({
             type="button"
             onClick={() => setCollapsed((prev) => !prev)}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className="btn btn-ghost btn-xs btn-square border border-base-300 ml-auto"
+            className="btn btn-ghost btn-xs btn-square ml-auto border border-base-300"
           >
             {collapsed ? (
               <ChevronRight className="h-4 w-4" />
@@ -105,7 +133,7 @@ export default function AdminShell({
         <nav className="space-y-1.5 p-3" aria-label="Admin sidebar navigation">
           {visibleNavItems.map((item) => {
             const Icon = item.icon;
-            const isActive = activeNav === item.id;
+            const isActive = safeActiveNav === item.id;
             const count = item.countKey ? counts?.[item.countKey] : null;
 
             return (
@@ -142,15 +170,17 @@ export default function AdminShell({
         </nav>
       </aside>
 
-      <div className="min-w-0 flex-1 flex flex-col">
+      <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center justify-between gap-4 border-b border-base-300 bg-base-100/80 px-5 py-4 backdrop-blur">
-          <h1 className="text-lg sm:text-xl font-bold tracking-tight">
+          <h1 className="text-lg font-bold tracking-tight sm:text-xl">
             {headerTitle}
           </h1>
           {rightHeaderAction}
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
+        <main className="flex-1 p-4 sm:p-6 lg:p-8">
+          {isLoading ? <AdminWorkspaceSkeleton /> : children}
+        </main>
       </div>
     </div>
   );

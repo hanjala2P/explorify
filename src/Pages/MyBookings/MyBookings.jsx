@@ -2,15 +2,22 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Calendar,
+  CheckCircle2,
   FileText,
   MapPin,
   Receipt,
   RefreshCw,
   Sparkles,
+  Star,
   Users,
   Wallet,
 } from 'lucide-react';
 import { useBookings } from '../../hooks/useBookings';
+import { useAuth } from '../../context/AuthContext';
+import {
+  hasPaidForRoom,
+  markBookingPaidAndEligible,
+} from '../../utils/frontDeskStorage';
 
 const formatDate = (raw) => {
   if (!raw) return '—';
@@ -83,8 +90,22 @@ const readCachedBookings = () => {
 
 export default function MyBookings() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const { data, isLoading, isError, refetch } = useBookings();
   const [filter, setFilter] = useState('ALL');
+  const [payingId, setPayingId] = useState('');
+  const [ledgerTick, setLedgerTick] = useState(0);
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    const onSync = () => setLedgerTick((t) => t + 1);
+    window.addEventListener('frontdesk:updated', onSync);
+    window.addEventListener('storage', onSync);
+    return () => {
+      window.removeEventListener('frontdesk:updated', onSync);
+      window.removeEventListener('storage', onSync);
+    };
+  }, []);
 
   const bookings = useMemo(() => {
     const live = extractBookingList(data);
@@ -155,10 +176,41 @@ export default function MyBookings() {
     });
   };
 
+  const handlePayAndUnlockReview = (booking) => {
+    const id = booking?._id || booking?.id || '';
+    const roomId = booking?.room?._id || booking?.room?.id || booking?.roomId || '';
+    const roomNumber = booking?.room?.roomNumber || booking?.roomNumber || '';
+    const amount = Number(booking?.totalAmount ?? booking?.totalPrice ?? 0);
+
+    setPayingId(id);
+    try {
+      markBookingPaidAndEligible({
+        bookingId: id,
+        roomId,
+        roomNumber,
+        guestEmail: user?.email || booking?.guestEmail || booking?.user?.email || '',
+        guestName:
+          user?.fullName ||
+          user?.name ||
+          booking?.guestName ||
+          booking?.user?.fullName ||
+          '',
+        amount,
+        method: 'ONLINE_PAID',
+      });
+      setLedgerTick((t) => t + 1);
+      setNotice('Payment recorded! Review section is now unlocked for this room.');
+    } finally {
+      setPayingId('');
+    }
+  };
+
   const renderCards = (items, bucketOverride) => (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
       {items.map((b, idx) => {
         const id = b?._id || b?.id || b?.bookingCode || `booking-${idx}`;
+        const roomId = b?.room?._id || b?.room?.id || b?.roomId || '';
+        const roomNumber = b?.room?.roomNumber || b?.roomNumber || '';
         const rawStatus = normalizeStatus(b?.status);
         const bucket = bucketOverride || getBucket(rawStatus);
         const displayStatus =
@@ -185,6 +237,16 @@ export default function MyBookings() {
           b?.guestsCount ?? (b?.adults || 1) + (b?.children || 0)
         );
         const rejectReason = b?.rejectReason || b?.cancelReason || b?.reason || '';
+
+        const paidLocally =
+          ledgerTick >= 0 &&
+          hasPaidForRoom({
+            bookingId: b?._id || b?.id,
+            roomId,
+            roomNumber,
+            guestEmail: user?.email || b?.guestEmail || b?.user?.email,
+          });
+        const isPaidOrConfirmed = bucket === 'CONFIRMED' || paidLocally;
 
         return (
           <article
@@ -234,6 +296,11 @@ export default function MyBookings() {
               <p className="inline-flex items-center gap-1.5 text-xs text-base-content/70">
                 <Wallet className="h-3.5 w-3.5 text-base-content/55" />
                 {b?.paymentMethod || 'CASH'} · {b?.paymentOption || 'FULL'}
+                {paidLocally && (
+                  <span className="ml-1 inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                    <CheckCircle2 className="h-3 w-3" /> Paid
+                  </span>
+                )}
               </p>
 
               {bucket === 'REJECTED' && rejectReason && (
@@ -243,7 +310,7 @@ export default function MyBookings() {
               )}
             </div>
 
-            <div className="mt-5 flex items-center justify-between border-t border-base-300/70 pt-3.5">
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-base-300/70 pt-3.5">
               <div>
                 <span className="block text-[11px] text-base-content/55">Total</span>
                 <span className="text-xl font-bold tracking-tight">
@@ -251,14 +318,37 @@ export default function MyBookings() {
                 </span>
               </div>
 
-              <button
-                type="button"
-                onClick={() => handleOpenInvoice(b)}
-                className="btn btn-sm h-9 rounded-xl border-base-300 bg-base-200/70 px-3.5 text-xs font-semibold text-base-content hover:bg-neutral hover:text-neutral-content"
-              >
-                <FileText className="h-3.5 w-3.5" />
-                View Invoice
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {bucket !== 'REJECTED' && !paidLocally && rawStatus !== 'PAID' && (
+                  <button
+                    type="button"
+                    disabled={payingId === id}
+                    onClick={() => handlePayAndUnlockReview(b)}
+                    className="btn btn-primary btn-sm h-9 rounded-xl px-3.5 text-xs font-semibold"
+                  >
+                    {payingId === id ? 'Processing...' : 'Pay Now'}
+                  </button>
+                )}
+
+                {isPaidOrConfirmed && roomId && (
+                  <Link
+                    to={`/rooms/${roomId}?review=1#reviews`}
+                    className="btn btn-success btn-sm h-9 rounded-xl px-3.5 text-xs font-semibold text-slate-950"
+                  >
+                    <Star className="h-3.5 w-3.5" />
+                    Leave Review
+                  </Link>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handleOpenInvoice(b)}
+                  className="btn btn-sm h-9 rounded-xl border-base-300 bg-base-200/70 px-3.5 text-xs font-semibold text-base-content hover:bg-neutral hover:text-neutral-content"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  View Invoice
+                </button>
+              </div>
             </div>
           </article>
         );
@@ -308,7 +398,7 @@ export default function MyBookings() {
             My Bookings
           </h1>
           <p className="mt-1 text-sm text-base-content/65">
-            Track your stays, payment methods, and download invoices anytime.
+            Track your stays, complete payment to unlock room reviews, and download invoices anytime.
           </p>
         </div>
 
@@ -330,6 +420,19 @@ export default function MyBookings() {
           </Link>
         </div>
       </div>
+
+      {notice && (
+        <div className="mb-6 flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm font-medium text-emerald-700 dark:text-emerald-300">
+          <span>{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice('')}
+            className="rounded px-2 py-0.5 text-xs hover:bg-black/10"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Summary Strip */}
       {!isLoading && bookings.length > 0 && (

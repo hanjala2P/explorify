@@ -55,6 +55,7 @@ export default function AdminBookingRequests({
   onRefresh,
   onApprove,
   onReject,
+  onSelectGuest,
 }) {
   const [statusFilter, setStatusFilter] = useState("PENDING");
   const [searchTerm, setSearchTerm] = useState("");
@@ -244,11 +245,22 @@ export default function AdminBookingRequests({
             const isBusy = busyId === id;
 
             const guestName =
-              booking?.guestName || booking?.primaryGuest?.name || "Guest";
+              booking?.guestName ||
+              booking?.primaryGuest?.name ||
+              booking?.user?.fullName ||
+              "Guest";
             const guestPhone =
-              booking?.guestPhone || booking?.primaryGuest?.phone || "No phone";
+              booking?.guestPhone ||
+              booking?.primaryGuest?.phone ||
+              booking?.user?.phone ||
+              "No phone";
             const guestEmail =
-              booking?.guestEmail || booking?.primaryGuest?.email || "";
+              booking?.guestEmail ||
+              booking?.primaryGuest?.email ||
+              booking?.user?.email ||
+              "";
+            const guestUserId =
+              booking?.user?.id ?? booking?.user?._id ?? booking?.userId ?? "";
             const roomTitle =
               booking?.roomTitle ||
               booking?.room?.title ||
@@ -265,9 +277,20 @@ export default function AdminBookingRequests({
                 <div className="flex flex-col gap-3 border-b border-base-300/60 pb-3.5 lg:flex-row lg:items-center lg:justify-between">
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2.5">
-                      <h3 className="text-lg sm:text-xl font-bold tracking-tight text-base-content">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSelectGuest?.({
+                            id: guestUserId,
+                            name: guestName,
+                            email: guestEmail,
+                            phone: guestPhone === "No phone" ? "" : guestPhone,
+                          })
+                        }
+                        className="text-left text-lg sm:text-xl font-bold tracking-tight text-base-content transition hover:text-primary hover:underline"
+                      >
                         {guestName}
-                      </h3>
+                      </button>
                       <span
                         className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${badge.cls}`}
                       >
@@ -299,7 +322,7 @@ export default function AdminBookingRequests({
 
                   <div className="flex items-baseline justify-between gap-4 lg:flex-col lg:items-end lg:gap-0.5">
                     <div className="text-xl font-extrabold text-primary">
-                      ${Number(booking?.totalAmount || 0).toFixed(2)}
+                      ${Number(booking?.totalAmount ?? booking?.totalPrice ?? 0).toFixed(2)}
                     </div>
                     <div className="text-xs text-base-content/65">
                       {booking?.paymentMethod || "CASH"} · Paid $

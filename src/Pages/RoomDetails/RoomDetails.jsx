@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { motion, MotionConfig } from 'framer-motion';
 import {
   ArrowLeft,
@@ -12,12 +12,49 @@ import {
   ShieldCheck,
   Sparkles,
   MessageSquareQuote,
+  Lock,
 } from 'lucide-react';
 import { useRoomDetails, useRoomReviews } from '../../hooks/useRooms';
+import { useAuth } from '../../context/AuthContext';
+import { canGuestLeaveReview } from '../../utils/frontDeskStorage';
 import WishlistButton from '../../Components/Common/WishlistButton';
+
+const API_BASE =
+  import.meta?.env?.VITE_API_URL ||
+  'https://hotel-backend-lemon-nine.vercel.app/api/v1';
 
 const FALLBACK_IMAGE =
   'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80';
+
+const LOCAL_REVIEWS_KEY = 'explorify_room_reviews_v1';
+
+const readLocalRoomReviews = (roomId) => {
+  if (typeof window === 'undefined' || !roomId) return [];
+  try {
+    const raw = localStorage.getItem(LOCAL_REVIEWS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    const list = parsed?.[String(roomId)];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeLocalRoomReview = (roomId, review) => {
+  if (typeof window === 'undefined' || !roomId) return [];
+  try {
+    const raw = localStorage.getItem(LOCAL_REVIEWS_KEY);
+    const parsed = raw && typeof raw === 'string' ? JSON.parse(raw) : {};
+    const map = parsed && typeof parsed === 'object' ? parsed : {};
+    const current = Array.isArray(map[String(roomId)]) ? map[String(roomId)] : [];
+    const next = [review, ...current];
+    map[String(roomId)] = next;
+    localStorage.setItem(LOCAL_REVIEWS_KEY, JSON.stringify(map));
+    return next;
+  } catch {
+    return [review];
+  }
+};
 
 const getPositiveNumber = (...candidates) => {
   for (const val of candidates) {
@@ -104,17 +141,78 @@ const RoomDetailsSkeleton = () => (
 
 const RoomDetails = () => {
   const { id } = useParams();
+  const location = useLocation();
   const navigate = useNavigate();
+  const reviewsSectionRef = useRef(null);
 
+  const { user, isAuthenticated } = useAuth();
   const { data: stay, isLoading, isError } = useRoomDetails(id);
-  const { data: reviews = [] } = useRoomReviews(id);
+  const { data: apiReviews = [], refetch: refetchReviews } = useRoomReviews(id);
 
   const [checkInDate, setCheckInDate] = useState('');
   const [checkOutDate, setCheckOutDate] = useState('');
   const [guestCount, setGuestCount] = useState('2 Guests');
   const [bookingError, setBookingError] = useState('');
 
+  const [localReviews, setLocalReviews] = useState(() => readLocalRoomReviews(id));
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState('');
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [reviewError, setReviewError] = useState('');
+  const [reviewNotice, setReviewNotice] = useState('');
+
   const stayId = stay?.id ?? stay?._id ?? id;
+  const roomNumber = stay?.roomNumber || '';
+
+  const [reviewEligible, setReviewEligible] = useState(() =>
+    canGuestLeaveReview({
+      roomId: stayId,
+      roomNumber,
+      guestEmail: user?.email,
+    })
+  );
+
+  useEffect(() => {
+    setLocalReviews(readLocalRoomReviews(stayId));
+  }, [stayId]);
+
+  useEffect(() => {
+    const syncEligibility = () => {
+      setReviewEligible(
+        canGuestLeaveReview({
+          roomId: stayId,
+          roomNumber,
+          guestEmail: user?.email,
+        })
+      );
+    };
+    syncEligibility();
+    window.addEventListener('frontdesk:updated', syncEligibility);
+    window.addEventListener('storage', syncEligibility);
+    return () => {
+      window.removeEventListener('frontdesk:updated', syncEligibility);
+      window.removeEventListener('storage', syncEligibility);
+    };
+  }, [stayId, roomNumber, user?.email]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('review') === '1' || location.hash === '#reviews') {
+      reviewsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [location.search, location.hash, stayId]);
+
+  const combinedReviews = useMemo(() => {
+    const baseApi = Array.isArray(apiReviews) ? apiReviews : [];
+    const seen = new Set(
+      baseApi.map((r) => String(r?.id ?? r?._id ?? `${r?.comment || ''}-${r?.date || ''}`))
+    );
+    const extras = localReviews.filter(
+      (r) => !seen.has(String(r?.id ?? r?._id ?? `${r?.comment || ''}-${r?.date || ''}`))
+    );
+    return [...extras, ...baseApi];
+  }, [apiReviews, localReviews]);
+
   const maxGuests =
     getPositiveNumber(
       stay?.guests,
@@ -140,7 +238,10 @@ const RoomDetails = () => {
       ? rawCategory
       : rawCategory?.name || 'Room';
   const stayRating = stay?.rating ?? stay?.averageRating ?? 4.8;
-  const reviewsCount = stay?.reviewsCount ?? reviews.length ?? 0;
+  const reviewsCount = Math.max(
+    Number(stay?.reviewsCount || 0),
+    combinedReviews.length
+  );
   const stayLocation =
     stay?.location ||
     [stay?.property?.city, stay?.property?.country].filter(Boolean).join(', ') ||
@@ -196,6 +297,72 @@ const RoomDetails = () => {
         guests: guestCount,
       },
     });
+  };
+
+  const handleReviewSubmit = async (e) => {
+    e.preventDefault();
+    if (!reviewEligible || !comment.trim() || reviewSubmitting) return;
+
+    setReviewError('');
+    setReviewNotice('');
+    setReviewSubmitting(true);
+
+    const authorName =
+      user?.fullName || user?.name || user?.email || 'Verified Guest';
+    const payload = {
+      rating: Number(rating),
+      comment: comment.trim(),
+    };
+
+    try {
+      const token =
+        localStorage.getItem('accessToken') ||
+        localStorage.getItem('token') ||
+        sessionStorage.getItem('accessToken');
+
+      const res = await fetch(`${API_BASE}/rooms/${stayId}/reviews`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const localEntry = {
+        id: `rev_${Date.now()}`,
+        author: authorName,
+        rating: payload.rating,
+        comment: payload.comment,
+        date: new Date().toISOString().slice(0, 10),
+      };
+      const updatedLocal = writeLocalRoomReview(stayId, localEntry);
+      setLocalReviews(updatedLocal);
+
+      if (res.ok) {
+        await refetchReviews?.();
+        setReviewNotice('Thank you! Your review has been published.');
+      } else {
+        setReviewNotice('Review saved locally for this room.');
+      }
+
+      setComment('');
+      setRating(5);
+    } catch {
+      const localEntry = {
+        id: `rev_${Date.now()}`,
+        author: authorName,
+        rating: payload.rating,
+        comment: payload.comment,
+        date: new Date().toISOString().slice(0, 10),
+      };
+      setLocalReviews(writeLocalRoomReview(stayId, localEntry));
+      setComment('');
+      setRating(5);
+      setReviewNotice('Review saved locally for this room.');
+    } finally {
+      setReviewSubmitting(false);
+    }
   };
 
   if (isLoading) {
@@ -342,19 +509,88 @@ const RoomDetails = () => {
               </div>
             )}
 
-            <div className="rounded-2xl border border-base-300 bg-base-200/45 p-6">
-              <h2 className="flex items-center gap-2 text-xl font-semibold">
-                <MessageSquareQuote className="h-5 w-5 text-primary" />
-                Recent guest feedback
-              </h2>
+            <div
+              id="reviews"
+              ref={reviewsSectionRef}
+              className="rounded-2xl border border-base-300 bg-base-200/45 p-6 space-y-5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-xl font-semibold">
+                  <MessageSquareQuote className="h-5 w-5 text-primary" />
+                  Recent guest feedback ({combinedReviews.length})
+                </h2>
 
-              {reviews.length === 0 ? (
-                <p className="mt-3 text-sm text-base-content/70">
+                {reviewEligible && (
+                  <span className="badge badge-success badge-sm gap-1">
+                    <Star className="h-3 w-3" /> Paid · Review Unlocked
+                  </span>
+                )}
+              </div>
+
+              {!isAuthenticated ? (
+                <div className="rounded-xl border border-dashed border-base-300 bg-base-100 p-4 text-xs text-base-content/75">
+                  Please log in to check your payment status and leave a review.
+                </div>
+              ) : !reviewEligible ? (
+                <div className="flex items-center gap-2.5 rounded-xl border border-base-300 bg-base-100 p-4 text-xs text-base-content/75">
+                  <Lock className="h-4 w-4 shrink-0 text-base-content/60" />
+                  <span>
+                    Complete payment for this room (via My Bookings or hand cash at reception) to unlock the review form.
+                  </span>
+                </div>
+              ) : (
+                <form
+                  onSubmit={handleReviewSubmit}
+                  className="space-y-3 rounded-xl border border-base-300 bg-base-100 p-4"
+                >
+                  {reviewError && (
+                    <p className="text-xs font-medium text-error">{reviewError}</p>
+                  )}
+                  {reviewNotice && (
+                    <p className="text-xs font-medium text-success">{reviewNotice}</p>
+                  )}
+
+                  <div className="flex items-center gap-3">
+                    <label className="text-xs font-semibold">Rating:</label>
+                    <select
+                      value={rating}
+                      onChange={(e) => setRating(e.target.value)}
+                      className="select select-bordered select-xs bg-base-100"
+                    >
+                      {[5, 4, 3, 2, 1].map((n) => (
+                        <option key={n} value={n}>
+                          {n} Stars
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <textarea
+                    rows={3}
+                    required
+                    value={comment}
+                    onChange={(e) => setComment(e.target.value)}
+                    placeholder="Share your experience staying in this room..."
+                    className="textarea textarea-bordered w-full bg-base-100 text-sm"
+                  />
+
+                  <button
+                    type="submit"
+                    disabled={reviewSubmitting}
+                    className="btn btn-primary btn-sm"
+                  >
+                    {reviewSubmitting ? 'Submitting...' : 'Submit Review'}
+                  </button>
+                </form>
+              )}
+
+              {combinedReviews.length === 0 ? (
+                <p className="text-sm text-base-content/70">
                   Verified guest feedback is being updated for this stay.
                 </p>
               ) : (
-                <div className="mt-4 space-y-3">
-                  {reviews.map((rev, idx) => (
+                <div className="space-y-3">
+                  {combinedReviews.map((rev, idx) => (
                     <div
                       key={rev.id ?? rev._id ?? idx}
                       className="rounded-xl border border-base-300/80 bg-base-100 p-4"

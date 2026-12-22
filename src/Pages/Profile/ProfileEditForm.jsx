@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 
 const MAX_IMAGE_SIZE_MB = 2;
+const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 const toDateInputValue = (value) => {
   if (!value) return '';
@@ -28,6 +29,7 @@ const ProfileEditForm = ({
   onError,
 }) => {
   const fileInputRef = useRef(null);
+  const blobUrlRef = useRef('');
 
   const [fullName, setFullName] = useState(user?.fullName || user?.name || '');
   const [phone, setPhone] = useState(user?.phone || '');
@@ -49,6 +51,13 @@ const ProfileEditForm = ({
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  const revokeBlobUrl = () => {
+    if (blobUrlRef.current) {
+      URL.revokeObjectURL(blobUrlRef.current);
+      blobUrlRef.current = '';
+    }
+  };
+
   useEffect(() => {
     setFullName(user?.fullName || user?.name || '');
     setPhone(user?.phone || '');
@@ -61,50 +70,52 @@ const ProfileEditForm = ({
     setEmergencyContactName(user?.emergencyContactName || '');
     setEmergencyContactPhone(user?.emergencyContactPhone || '');
     setAvatarFile(null);
+    revokeBlobUrl();
     setPreviewUrl(currentAvatar || '');
     setAvatarFailed(false);
   }, [user, currentAvatar]);
 
   useEffect(() => {
-    return () => {
-      if (previewUrl && previewUrl.startsWith('blob:')) {
-        URL.revokeObjectURL(previewUrl);
-      }
-    };
-  }, [previewUrl]);
+    return () => revokeBlobUrl();
+  }, []);
 
   const handleImageChange = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     onError?.('');
-    if (!file.type.startsWith('image/')) {
+    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
       onError?.('Please select a valid image file (JPG, PNG, or WebP).');
+      e.target.value = '';
       return;
     }
     if (file.size > MAX_IMAGE_SIZE_MB * 1024 * 1024) {
       onError?.(`Image size must be under ${MAX_IMAGE_SIZE_MB}MB.`);
+      e.target.value = '';
       return;
     }
 
-    if (previewUrl && previewUrl.startsWith('blob:')) {
-      URL.revokeObjectURL(previewUrl);
-    }
+    const nextBlobUrl = URL.createObjectURL(file);
+    revokeBlobUrl();
+    blobUrlRef.current = nextBlobUrl;
 
     setAvatarFile(file);
-    setPreviewUrl(URL.createObjectURL(file));
+    setPreviewUrl(nextBlobUrl);
     setAvatarFailed(false);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (fullName.trim().length < 2) {
+    if (saving) return;
+
+    const trimmedName = fullName.trim();
+    if (trimmedName.length < 2) {
       onError?.('Full name must be at least 2 characters.');
       return;
     }
 
     const payload = {
-      fullName: fullName.trim(),
+      fullName: trimmedName,
       ...(phone.trim() ? { phone: phone.trim() } : {}),
       ...(address.trim() ? { address: address.trim() } : {}),
       ...(city.trim() ? { city: city.trim() } : {}),
@@ -124,8 +135,8 @@ const ProfileEditForm = ({
     onError?.('');
     try {
       await onSave(payload, avatarFile);
-    } catch (err) {
-      onError?.(err?.message || 'Failed to update profile.');
+    } catch {
+      onError?.('Failed to update profile. Please try again.');
     } finally {
       setSaving(false);
     }
@@ -133,7 +144,6 @@ const ProfileEditForm = ({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
-      {/* Avatar Upload */}
       <div className="flex flex-col items-start gap-4 rounded-xl border border-base-300/80 bg-base-100 p-4 sm:flex-row sm:items-center">
         <div className="h-16 w-16 shrink-0 overflow-hidden rounded-2xl border border-base-300 bg-base-200">
           {previewUrl && !avatarFailed ? (
@@ -158,13 +168,14 @@ const ProfileEditForm = ({
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp"
             onChange={handleImageChange}
             className="hidden"
           />
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              disabled={saving}
               onClick={() => fileInputRef.current?.click()}
               className="btn btn-outline btn-primary btn-xs sm:btn-sm gap-1.5"
             >
@@ -178,7 +189,6 @@ const ProfileEditForm = ({
         </div>
       </div>
 
-      {/* Fields */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-base-content/75">
@@ -321,7 +331,6 @@ const ProfileEditForm = ({
         </div>
       </div>
 
-      {/* Actions */}
       <div className="flex items-center gap-2 pt-2">
         <button
           type="submit"
@@ -333,6 +342,7 @@ const ProfileEditForm = ({
         </button>
         <button
           type="button"
+          disabled={saving}
           onClick={onCancel}
           className="btn btn-ghost btn-sm gap-1 border border-base-300"
         >

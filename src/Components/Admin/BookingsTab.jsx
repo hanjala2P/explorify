@@ -10,10 +10,14 @@ export default function BookingsTab({
   onRefresh,
   onApprove,
   onReject,
+  onSelectGuest,
 }) {
   const [page, setPage] = useState(1);
 
-  const safeBookings = useMemo(() => (Array.isArray(bookings) ? bookings : []), [bookings]);
+  const safeBookings = useMemo(
+    () => (Array.isArray(bookings) ? bookings : []),
+    [bookings]
+  );
   const paginatedBookings = useMemo(() => {
     const maxPage = Math.max(1, Math.ceil(safeBookings.length / ITEMS_PER_PAGE));
     const current = Math.min(page, maxPage);
@@ -29,6 +33,7 @@ export default function BookingsTab({
         onRefresh={onRefresh}
         onApprove={onApprove}
         onReject={onReject}
+        onSelectGuest={onSelectGuest}
       />
       <Pagination
         currentPage={page}

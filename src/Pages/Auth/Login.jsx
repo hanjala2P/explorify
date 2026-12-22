@@ -20,12 +20,43 @@ const ROLE_REDIRECT_MAP = {
   MANAGER: '/manager',
   RECEPTIONIST: '/receptionist',
   HOUSEKEEPING: '/housekeeping',
+  ROOM_KEEPER: '/housekeeping',
+  'ROOM-KEEPER': '/housekeeping',
   GUEST: '/',
 };
 
+const STAFF_PREFIX_ROLES = {
+  '/admin': ['ADMIN'],
+  '/manager': ['ADMIN', 'MANAGER'],
+  '/receptionist': ['ADMIN', 'MANAGER', 'RECEPTIONIST'],
+  '/housekeeping': ['ADMIN', 'MANAGER', 'HOUSEKEEPING', 'ROOM_KEEPER', 'ROOM-KEEPER'],
+};
+
+const normalizeRole = (role) => String(role || 'GUEST').trim().toUpperCase();
+
 const resolveRoleRoute = (role) => {
-  const normalized = String(role || 'GUEST').trim().toUpperCase();
+  const normalized = normalizeRole(role);
   return ROLE_REDIRECT_MAP[normalized] || '/';
+};
+
+const isSafeInternalPath = (path) =>
+  typeof path === 'string' && path.startsWith('/') && !path.startsWith('//');
+
+const resolveRedirectTarget = (explicitFrom, role) => {
+  const normalizedRole = normalizeRole(role);
+  const roleDefault = resolveRoleRoute(normalizedRole);
+
+  if (!isSafeInternalPath(explicitFrom)) return roleDefault;
+
+  const matchedStaffPrefix = Object.keys(STAFF_PREFIX_ROLES).find((prefix) =>
+    explicitFrom.startsWith(prefix)
+  );
+  if (matchedStaffPrefix) {
+    const allowedRoles = STAFF_PREFIX_ROLES[matchedStaffPrefix];
+    return allowedRoles.includes(normalizedRole) ? explicitFrom : roleDefault;
+  }
+
+  return explicitFrom;
 };
 
 const Login = () => {
@@ -60,9 +91,17 @@ const Login = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
+  const normalizedEmail = email.trim().toLowerCase();
+
   const resetMessages = () => {
     setErrorMsg('');
     setInfoMsg('');
+  };
+
+  const goToStep = (nextStep) => {
+    resetMessages();
+    setShowPassword(false);
+    setStep(nextStep);
   };
 
   const redirectAfterAuth = (authResult) => {
@@ -71,7 +110,7 @@ const Login = () => {
       authResult?.data?.user?.role ??
       authResult?.role ??
       user?.role;
-    const target = explicitFrom || resolveRoleRoute(role);
+    const target = resolveRedirectTarget(explicitFrom, role);
     navigate(target, { replace: true });
   };
 
@@ -80,10 +119,10 @@ const Login = () => {
     resetMessages();
     setIsSubmitting(true);
     try {
-      const res = await login({ email, password });
+      const res = await login({ email: normalizedEmail, password });
       if (res?.requiresOtp) {
         setOtp('');
-        setStep('login-otp');
+        goToStep('login-otp');
         const msg = 'We sent an OTP to your email. Please enter it below.';
         setInfoMsg(msg);
         toast.info(msg, 'OTP Sent');
@@ -121,7 +160,7 @@ const Login = () => {
     resetMessages();
     setIsSubmitting(true);
     try {
-      const res = await verifyLoginOtp({ email, otp });
+      const res = await verifyLoginOtp({ email: normalizedEmail, otp: otp.trim() });
       toast.success('OTP verified! You are now signed in.', 'Welcome back');
       redirectAfterAuth(res);
     } catch (err) {
@@ -137,7 +176,7 @@ const Login = () => {
     resetMessages();
     setIsSubmitting(true);
     try {
-      await resendOtp({ email: email.trim().toLowerCase(), purpose });
+      await resendOtp({ email: normalizedEmail, purpose });
       const msg = 'A new OTP has been sent to your email.';
       setInfoMsg(msg);
       toast.success(msg, 'OTP Resent');
@@ -155,9 +194,9 @@ const Login = () => {
     resetMessages();
     setIsSubmitting(true);
     try {
-      await forgotPassword(email);
+      await forgotPassword(normalizedEmail);
       setOtp('');
-      setStep('reset-otp');
+      goToStep('reset-otp');
       const msg = 'Password reset OTP sent to your email.';
       setInfoMsg(msg);
       toast.success(msg, 'OTP Sent');
@@ -175,10 +214,10 @@ const Login = () => {
     resetMessages();
     setIsSubmitting(true);
     try {
-      await verifyResetOtp({ email, otp });
+      await verifyResetOtp({ email: normalizedEmail, otp: otp.trim() });
       setNewPassword('');
       setConfirmPassword('');
-      setStep('reset-password');
+      goToStep('reset-password');
       const msg = 'OTP verified. Set your new password.';
       setInfoMsg(msg);
       toast.success(msg, 'OTP Verified');
@@ -212,7 +251,7 @@ const Login = () => {
     setIsSubmitting(true);
     try {
       await resetPassword({
-        email: email.trim().toLowerCase(),
+        email: normalizedEmail,
         otp: otp.trim(),
         newPassword,
         confirmPassword,
@@ -221,7 +260,7 @@ const Login = () => {
       setNewPassword('');
       setConfirmPassword('');
       setOtp('');
-      setStep('login');
+      goToStep('login');
       const msg = 'Password reset successful! Please sign in with your new password.';
       setInfoMsg(msg);
       toast.success(msg, 'Password Updated');
@@ -255,9 +294,9 @@ const Login = () => {
             </h1>
             <p className="mt-1 text-sm text-base-content/70">
               {step === 'login' && 'Sign in to manage bookings, profile, and Explorify stays.'}
-              {step === 'login-otp' && `Enter the OTP sent to ${email}`}
+              {step === 'login-otp' && `Enter the OTP sent to ${normalizedEmail || email}`}
               {step === 'forgot-email' && 'Enter your email to receive a reset OTP.'}
-              {step === 'reset-otp' && `Enter the OTP sent to ${email}`}
+              {step === 'reset-otp' && `Enter the OTP sent to ${normalizedEmail || email}`}
               {step === 'reset-password' && 'Create a strong new password for your account.'}
             </p>
           </div>
@@ -284,6 +323,7 @@ const Login = () => {
                   </label>
                   <input
                     type="email"
+                    autoComplete="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -300,10 +340,7 @@ const Login = () => {
                     </label>
                     <button
                       type="button"
-                      onClick={() => {
-                        resetMessages();
-                        setStep('forgot-email');
-                      }}
+                      onClick={() => goToStep('forgot-email')}
                       className="text-xs font-semibold text-primary hover:underline"
                     >
                       Forgot password?
@@ -312,6 +349,7 @@ const Login = () => {
                   <div className="relative">
                     <input
                       type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
@@ -362,6 +400,7 @@ const Login = () => {
                 <input
                   type="text"
                   inputMode="numeric"
+                  autoComplete="one-time-code"
                   required
                   value={otp}
                   onChange={(e) => setOtp(e.target.value)}
@@ -382,10 +421,7 @@ const Login = () => {
               <div className="flex items-center justify-between text-xs">
                 <button
                   type="button"
-                  onClick={() => {
-                    resetMessages();
-                    setStep('login');
-                  }}
+                  onClick={() => goToStep('login')}
                   className="inline-flex items-center gap-1 font-semibold text-base-content/70 hover:text-primary"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
@@ -412,6 +448,7 @@ const Login = () => {
                 </label>
                 <input
                   type="email"
+                  autoComplete="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -431,10 +468,7 @@ const Login = () => {
 
               <button
                 type="button"
-                onClick={() => {
-                  resetMessages();
-                  setStep('login');
-                }}
+                onClick={() => goToStep('login')}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-base-content/70 hover:text-primary"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
@@ -453,6 +487,7 @@ const Login = () => {
                 <input
                   type="text"
                   inputMode="numeric"
+                  autoComplete="one-time-code"
                   required
                   value={otp}
                   onChange={(e) => setOtp(e.target.value)}
@@ -472,10 +507,7 @@ const Login = () => {
               <div className="flex items-center justify-between text-xs">
                 <button
                   type="button"
-                  onClick={() => {
-                    resetMessages();
-                    setStep('forgot-email');
-                  }}
+                  onClick={() => goToStep('forgot-email')}
                   className="inline-flex items-center gap-1 font-semibold text-base-content/70 hover:text-primary"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
@@ -503,6 +535,7 @@ const Login = () => {
                 <div className="relative">
                   <input
                     type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
                     required
                     minLength={8}
                     value={newPassword}
@@ -528,6 +561,7 @@ const Login = () => {
                 </label>
                 <input
                   type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
                   required
                   minLength={8}
                   value={confirmPassword}

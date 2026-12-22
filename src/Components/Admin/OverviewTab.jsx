@@ -7,14 +7,28 @@ import {
   ShieldCheck,
   ArrowUpRight,
   Plus,
+  Sparkles,
 } from "lucide-react";
 
 const getEntityId = (item) => item?.id ?? item?._id ?? "";
 
+const getRoomStatus = (room) =>
+  String(room?.status || room?.roomStatus || "AVAILABLE").toUpperCase();
+
 const statusBadge = (status = "") => {
   const s = String(status).toUpperCase();
-  if (s === "CONFIRMED" || s === "APPROVED") return "badge-success";
-  if (s === "REJECTED" || s === "CANCELLED") return "badge-error";
+  if (s === "CONFIRMED" || s === "APPROVED" || s === "AVAILABLE") {
+    return "badge-success text-white";
+  }
+  if (s === "CHECKED_IN" || s === "OCCUPIED") {
+    return "badge-info text-white";
+  }
+  if (s === "CHECKED_OUT") {
+    return "badge-ghost border border-base-300";
+  }
+  if (s === "REJECTED" || s === "CANCELLED" || s === "MAINTENANCE" || s === "OUT_OF_SERVICE") {
+    return "badge-error text-white";
+  }
   return "badge-warning";
 };
 
@@ -34,20 +48,42 @@ export default function OverviewTab({
     const list = Array.isArray(bookings) ? bookings : [];
     let pending = 0;
     let confirmed = 0;
+    let checkedIn = 0;
+    let checkedOut = 0;
+
     for (const b of list) {
       const s = String(b?.status || "").toUpperCase();
-      if (s === "CONFIRMED" || s === "APPROVED") confirmed += 1;
+      if (s === "CHECKED_IN") checkedIn += 1;
+      else if (s === "CHECKED_OUT") checkedOut += 1;
+      else if (s === "CONFIRMED" || s === "APPROVED") confirmed += 1;
       else if (s === "PENDING") pending += 1;
     }
-    return { pending, confirmed };
+    return { pending, confirmed, checkedIn, checkedOut };
   }, [bookings]);
+
+  const roomStats = useMemo(() => {
+    const list = Array.isArray(rooms) ? rooms : [];
+    let available = 0;
+    let cleaning = 0;
+    let occupied = 0;
+    let maintenance = 0;
+
+    for (const r of list) {
+      const st = getRoomStatus(r);
+      if (st === "AVAILABLE") available += 1;
+      else if (st === "CLEANING") cleaning += 1;
+      else if (st === "OCCUPIED") occupied += 1;
+      else maintenance += 1;
+    }
+    return { available, cleaning, occupied, maintenance };
+  }, [rooms]);
 
   const kpiCards = [
     {
       id: "rooms",
       label: "Total Rooms",
       value: rooms.length,
-      hint: "Active listings",
+      hint: `${roomStats.available} avail · ${roomStats.cleaning} cleaning`,
       icon: BedDouble,
     },
     {
@@ -68,7 +104,7 @@ export default function OverviewTab({
       id: "bookings",
       label: "Bookings",
       value: totalBookings,
-      hint: `${bookingStats.pending} pending · ${bookingStats.confirmed} confirmed`,
+      hint: `${bookingStats.pending} pending · ${bookingStats.checkedIn} in-house`,
       icon: CalendarCheck,
     },
   ];
@@ -108,6 +144,31 @@ export default function OverviewTab({
             </button>
           );
         })}
+      </div>
+
+      {/* Live Room & Stay Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-base-300 bg-base-100 px-4 py-3 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-base-content/75">
+            <Sparkles className="h-3.5 w-3.5 text-primary" />
+            Live Floor Status:
+          </span>
+          <span className="badge badge-success badge-sm text-white">
+            Available: {roomStats.available}
+          </span>
+          <span className="badge badge-warning badge-sm">
+            Cleaning: {roomStats.cleaning}
+          </span>
+          <span className="badge badge-info badge-sm text-white">
+            Occupied: {roomStats.occupied}
+          </span>
+          <span className="badge badge-error badge-sm text-white">
+            Maintenance: {roomStats.maintenance}
+          </span>
+        </div>
+        <span className="text-base-content/60">
+          Checked-Out: <strong className="text-base-content">{bookingStats.checkedOut}</strong>
+        </span>
       </div>
 
       {/* Quick Actions */}
@@ -181,18 +242,22 @@ export default function OverviewTab({
                 </thead>
                 <tbody>
                   {recentBookings.map((b, idx) => {
-                    const id = getEntityId(b) || idx;
+                    const id = getEntityId(b) || `booking-${idx}`;
                     const guest =
-                      b?.guestName || b?.user?.fullName || b?.user?.email || `Booking #${id}`;
-                    const roomLabel =
-                      b?.room?.roomNumber ? `Room #${b.room.roomNumber}` : b?.roomTitle || "—";
+                      b?.guestName ||
+                      b?.user?.fullName ||
+                      b?.user?.email ||
+                      `Booking #${idx + 1}`;
+                    const roomNum = b?.room?.roomNumber || b?.roomNumber;
+                    const roomLabel = roomNum ? `Room #${roomNum}` : b?.roomTitle || "—";
+                    const st = String(b?.status || "PENDING").toUpperCase();
                     return (
                       <tr key={id}>
                         <td className="font-medium">{guest}</td>
                         <td className="text-xs text-base-content/70">{roomLabel}</td>
                         <td>
-                          <span className={`badge badge-xs ${statusBadge(b?.status)}`}>
-                            {String(b?.status || "PENDING").toUpperCase()}
+                          <span className={`badge badge-xs ${statusBadge(st)}`}>
+                            {st}
                           </span>
                         </td>
                       </tr>
@@ -223,9 +288,16 @@ export default function OverviewTab({
           ) : (
             <div className="space-y-2.5">
               {recentRooms.map((room, idx) => {
-                const id = getEntityId(room) || idx;
+                const id = getEntityId(room) || `room-${idx}`;
+                const st = getRoomStatus(room);
                 const price =
-                  room?.price ?? room?.basePrice ?? room?.pricePerNight ?? room?.category?.basePrice ?? 0;
+                  Number(
+                    room?.price ??
+                      room?.basePrice ??
+                      room?.pricePerNight ??
+                      room?.category?.basePrice ??
+                      0
+                  ) || 0;
                 return (
                   <button
                     key={id}
@@ -237,15 +309,21 @@ export default function OverviewTab({
                     className="flex w-full items-center justify-between rounded-xl border border-base-300/80 bg-base-200/40 px-3.5 py-2.5 text-left transition hover:border-primary"
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold">
-                        {room?.title || (room?.roomNumber ? `Room #${room.roomNumber}` : `Room ${id}`)}
-                      </p>
+                      <div className="flex items-center gap-2">
+                        <p className="truncate text-sm font-semibold">
+                          {room?.title ||
+                            (room?.roomNumber ? `Room #${room.roomNumber}` : `Room ${idx + 1}`)}
+                        </p>
+                        <span className={`badge badge-xs ${statusBadge(st)}`}>
+                          {st}
+                        </span>
+                      </div>
                       <p className="truncate text-xs text-base-content/60">
                         {room?.property?.name || room?.category?.name || "Explorify Stay"}
                       </p>
                     </div>
                     <span className="ml-3 shrink-0 text-sm font-bold text-primary">
-                      ${price}
+                      ${price.toFixed(0)}
                     </span>
                   </button>
                 );

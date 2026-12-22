@@ -22,16 +22,42 @@ import { useBookings } from '../../hooks/useBookings';
 import { useWishlist } from '../../hooks/useWishlist';
 import ProfileEditForm from './ProfileEditForm';
 
-const STAFF_ROLES = ['admin', 'manager', 'receptionist', 'room-keeper'];
+const STAFF_CONSOLE_PATH = {
+  admin: '/admin',
+  manager: '/admin',
+  receptionist: '/receptionist',
+  'room-keeper': '/housekeeping',
+};
+
 const WISHLIST_PATH = '/wishlist';
 const ITEMS_PER_PAGE = 5;
 
 const roleMetaMap = {
-  admin: { label: 'Admin', badge: 'badge-error', access: 'Full access (Bookings, Rooms, Staff & Roles)' },
-  manager: { label: 'Manager', badge: 'badge-primary', access: 'Manage bookings, rooms & daily operations' },
-  receptionist: { label: 'Receptionist', badge: 'badge-info', access: 'Handle guest check-ins & booking statuses' },
-  'room-keeper': { label: 'Room Keeper', badge: 'badge-warning', access: 'Oversee room readiness & housekeeping' },
-  guest: { label: 'Guest', badge: 'badge-ghost', access: 'Book stays, manage wishlist & reviews' },
+  admin: {
+    label: 'Admin',
+    badge: 'badge-error',
+    access: 'Full access (Bookings, Rooms, Staff & Roles)',
+  },
+  manager: {
+    label: 'Manager',
+    badge: 'badge-primary',
+    access: 'Manage bookings, rooms & daily operations',
+  },
+  receptionist: {
+    label: 'Receptionist',
+    badge: 'badge-info',
+    access: 'Handle guest check-ins & booking statuses',
+  },
+  'room-keeper': {
+    label: 'Room Keeper',
+    badge: 'badge-warning',
+    access: 'Oversee room readiness & housekeeping',
+  },
+  guest: {
+    label: 'Guest',
+    badge: 'badge-ghost',
+    access: 'Book stays, manage wishlist & reviews',
+  },
 };
 
 const normalizeStatus = (status) => {
@@ -55,15 +81,24 @@ const Profile = () => {
     return [];
   }, [bookingsData]);
 
-  const userRole = (user?.role || 'guest').toLowerCase();
-  const isStaff = STAFF_ROLES.includes(userRole);
+  const userRole = String(user?.role || 'guest').toLowerCase();
+  const consolePath = STAFF_CONSOLE_PATH[userRole] || '';
+  const isStaff = Boolean(consolePath);
   const roleMeta = roleMetaMap[userRole] || roleMetaMap.guest;
   const displayName = user?.fullName || user?.name || 'Explorify Guest';
 
-  const fallbackPhoto =
-    typeof window !== 'undefined' ? sessionStorage.getItem('googlePhotoURL') || '' : '';
+  const fallbackPhoto = useMemo(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      return sessionStorage.getItem('googlePhotoURL') || '';
+    } catch {
+      return '';
+    }
+  }, []);
+
   const currentAvatar = user?.avatar || user?.photoURL || fallbackPhoto;
-  const locationText = [user?.city, user?.country].filter(Boolean).join(', ') || user?.location || '';
+  const locationText =
+    [user?.city, user?.country].filter(Boolean).join(', ') || user?.location || '';
 
   const [activeTab, setActiveTab] = useState('overview');
   const [bookingFilter, setBookingFilter] = useState('ALL');
@@ -88,36 +123,48 @@ const Profile = () => {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  // ফিল্টার বা ট্যাব বদলালে পেজ ১-এ রিসেট হবে
   useEffect(() => {
     setCurrentPage(1);
   }, [bookingFilter, activeTab]);
 
-  const confirmedBookings = bookings.filter((b) => {
-    const s = normalizeStatus(b?.status);
-    return s === 'CONFIRMED' || s === 'PAID';
-  });
+  const confirmedBookings = useMemo(
+    () =>
+      bookings.filter((b) => {
+        const s = normalizeStatus(b?.status);
+        return s === 'CONFIRMED' || s === 'PAID' || s === 'CHECKED_IN';
+      }),
+    [bookings]
+  );
   const confirmedCount = confirmedBookings.length;
 
-  const rejectedOrCancelledBookings = bookings.filter((b) => {
-    const s = normalizeStatus(b?.status);
-    return s === 'REJECTED' || s === 'CANCELLED';
-  });
-  const rejectedCount = bookings.filter((b) => normalizeStatus(b?.status) === 'REJECTED').length;
-  const cancelledCount = bookings.filter((b) => normalizeStatus(b?.status) === 'CANCELLED').length;
+  const rejectedOrCancelledBookings = useMemo(
+    () =>
+      bookings.filter((b) => {
+        const s = normalizeStatus(b?.status);
+        return s === 'REJECTED' || s === 'CANCELLED';
+      }),
+    [bookings]
+  );
+  const rejectedCount = useMemo(
+    () => bookings.filter((b) => normalizeStatus(b?.status) === 'REJECTED').length,
+    [bookings]
+  );
+  const cancelledCount = useMemo(
+    () => bookings.filter((b) => normalizeStatus(b?.status) === 'CANCELLED').length,
+    [bookings]
+  );
 
-  const totalSpent = confirmedBookings.reduce(
-    (sum, b) => sum + Number(b?.totalAmount ?? b?.totalPrice ?? 0),
-    0
+  const totalSpent = useMemo(
+    () =>
+      confirmedBookings.reduce(
+        (sum, b) => sum + (Number(b?.totalAmount ?? b?.totalPrice ?? 0) || 0),
+        0
+      ),
+    [confirmedBookings]
   );
 
   const filteredBookings = useMemo(() => {
-    if (bookingFilter === 'CONFIRMED') {
-      return bookings.filter((b) => {
-        const s = normalizeStatus(b?.status);
-        return s === 'CONFIRMED' || s === 'PAID';
-      });
-    }
+    if (bookingFilter === 'CONFIRMED') return confirmedBookings;
     if (bookingFilter === 'PENDING') {
       return bookings.filter((b) => normalizeStatus(b?.status) === 'PENDING');
     }
@@ -125,7 +172,7 @@ const Profile = () => {
       return rejectedOrCancelledBookings;
     }
     return bookings;
-  }, [bookings, bookingFilter, rejectedOrCancelledBookings]);
+  }, [bookings, bookingFilter, confirmedBookings, rejectedOrCancelledBookings]);
 
   const totalPages = Math.max(1, Math.ceil(filteredBookings.length / ITEMS_PER_PAGE));
 
@@ -135,10 +182,9 @@ const Profile = () => {
   }, [filteredBookings, currentPage]);
 
   const handleFormError = (message) => {
-    setErrorMsg(message || '');
-    if (message) {
-      showToast('error', message);
-    }
+    const safeMsg = message || 'Unable to save profile changes.';
+    setErrorMsg(safeMsg);
+    showToast('error', safeMsg);
   };
 
   const handleSaveProfile = async (payload, avatarFile) => {
@@ -146,24 +192,27 @@ const Profile = () => {
       await updateProfile(payload, avatarFile);
       setIsEditing(false);
       setErrorMsg('');
-      setSuccessMsg('Profile updated successfully!');
-      showToast('success', 'Profile updated successfully!');
-    } catch (err) {
-      const msg = err?.message || 'Failed to update profile.';
+      setSuccessMsg('Profile updated successfully.');
+      showToast('success', 'Profile updated successfully.');
+    } catch {
+      const msg = 'Failed to update profile. Please try again.';
       setErrorMsg(msg);
       showToast('error', msg);
     }
   };
 
   const handleLogout = async () => {
-    sessionStorage.removeItem('googlePhotoURL');
+    try {
+      sessionStorage.removeItem('googlePhotoURL');
+    } catch {
+      // Ignore storage errors
+    }
     await logout();
   };
 
   return (
     <MotionConfig reducedMotion="user">
       <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
-        {/* Profile Header Card */}
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
@@ -199,7 +248,11 @@ const Profile = () => {
                   {roleMeta.label}
                 </span>
                 <span className="badge badge-primary badge-outline badge-sm font-medium capitalize">
-                  {user?.provider === 'google' ? 'Google' : user?.isVerified ? 'Verified' : 'Email'}
+                  {user?.provider === 'google'
+                    ? 'Google'
+                    : user?.isVerified
+                      ? 'Verified'
+                      : 'Email'}
                 </span>
               </div>
               <p className="mt-1 flex items-center gap-1.5 text-sm text-base-content/70">
@@ -218,7 +271,7 @@ const Profile = () => {
           <div className="flex flex-wrap items-center gap-2">
             {isStaff ? (
               <Link
-                to="/admin"
+                to={consolePath}
                 className="btn btn-primary btn-sm gap-1.5 rounded-xl font-semibold"
               >
                 <LayoutDashboard className="h-3.5 w-3.5" />
@@ -274,7 +327,6 @@ const Profile = () => {
           </div>
         )}
 
-        {/* Stats Grid */}
         <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-2xl border border-base-300 bg-base-200/40 p-5">
             <div className="flex items-center justify-between">
@@ -288,7 +340,7 @@ const Profile = () => {
           </div>
 
           <Link
-            to={isStaff ? '/admin' : WISHLIST_PATH}
+            to={isStaff ? consolePath : WISHLIST_PATH}
             className="rounded-2xl border border-base-300 bg-base-200/40 p-5 transition hover:border-primary/50 hover:bg-base-200/70"
           >
             <div className="flex items-center justify-between">
@@ -341,7 +393,6 @@ const Profile = () => {
           </div>
         </div>
 
-        {/* Tabs */}
         <div className="mt-8 flex flex-wrap gap-2 border-b border-base-300 pb-3">
           <button
             type="button"
@@ -374,7 +425,6 @@ const Profile = () => {
           )}
         </div>
 
-        {/* Tab Content */}
         <div className="mt-6">
           {activeTab === 'overview' ? (
             <div className="space-y-4 rounded-2xl border border-base-300 bg-base-200/40 p-6">
@@ -404,7 +454,9 @@ const Profile = () => {
                     <p className="mt-1 truncate font-semibold">{user?.email}</p>
                   </div>
                   <div className="rounded-xl border border-base-300/70 bg-base-100 p-4">
-                    <p className="text-xs font-medium text-base-content/60">Role & Permissions</p>
+                    <p className="text-xs font-medium text-base-content/60">
+                      Role & Permissions
+                    </p>
                     <p className="mt-1 font-semibold">{roleMeta.label}</p>
                     <p className="mt-0.5 text-xs text-base-content/60">{roleMeta.access}</p>
                   </div>
@@ -425,7 +477,6 @@ const Profile = () => {
             </div>
           ) : activeTab === 'recent' ? (
             <div className="space-y-4">
-              {/* Filter Buttons */}
               <div className="flex flex-wrap gap-2">
                 {[
                   { id: 'ALL', label: `All (${bookings.length})` },
@@ -446,7 +497,9 @@ const Profile = () => {
                     type="button"
                     onClick={() => setBookingFilter(f.id)}
                     className={`btn btn-xs rounded-lg ${
-                      bookingFilter === f.id ? 'btn-secondary' : 'btn-outline border-base-300'
+                      bookingFilter === f.id
+                        ? 'btn-secondary'
+                        : 'btn-outline border-base-300'
                     }`}
                   >
                     {f.label}
@@ -468,18 +521,25 @@ const Profile = () => {
               ) : (
                 <>
                   <div className="space-y-3">
-                    {paginatedBookings.map((booking) => {
-                      const bookingId = booking?.id || booking?._id;
+                    {paginatedBookings.map((booking, idx) => {
+                      const bookingId = String(booking?.id || booking?._id || `row-${idx}`);
                       const status = normalizeStatus(booking?.status);
-                      const total = Number(booking?.totalAmount ?? booking?.totalPrice ?? 0);
+                      const total = Number(booking?.totalAmount ?? booking?.totalPrice ?? 0) || 0;
                       const roomTitle =
                         booking?.roomTitle ||
                         booking?.room?.title ||
                         `Room #${booking?.room?.roomNumber || ''}`;
-                      const checkIn = String(booking?.checkInDate || booking?.checkIn || '').slice(0, 10);
-                      const checkOut = String(booking?.checkOutDate || booking?.checkOut || '').slice(0, 10);
+                      const checkIn = String(
+                        booking?.checkInDate || booking?.checkIn || ''
+                      ).slice(0, 10);
+                      const checkOut = String(
+                        booking?.checkOutDate || booking?.checkOut || ''
+                      ).slice(0, 10);
                       const rejectReason =
-                        booking?.rejectReason || booking?.rejectionReason || booking?.reason || '';
+                        booking?.rejectReason ||
+                        booking?.rejectionReason ||
+                        booking?.reason ||
+                        '';
 
                       return (
                         <div
@@ -489,13 +549,15 @@ const Profile = () => {
                           <div>
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="font-mono text-xs text-base-content/60">
-                                #{String(bookingId || '').slice(-8).toUpperCase()}
+                                #{bookingId.slice(-8).toUpperCase()}
                               </span>
                               <span
                                 className={`badge badge-xs font-semibold ${
                                   status === 'REJECTED' || status === 'CANCELLED'
                                     ? 'badge-error badge-outline'
-                                    : status === 'CONFIRMED' || status === 'PAID'
+                                    : status === 'CONFIRMED' ||
+                                        status === 'PAID' ||
+                                        status === 'CHECKED_IN'
                                       ? 'badge-success'
                                       : 'badge-warning'
                                 }`}
@@ -508,18 +570,17 @@ const Profile = () => {
                               <Calendar className="h-3.5 w-3.5 text-primary" />
                               {checkIn} → {checkOut}
                             </p>
-                            {(status === 'REJECTED' || status === 'CANCELLED') && rejectReason && (
-                              <p className="mt-1 text-xs font-medium text-error">
-                                Reason: {rejectReason}
-                              </p>
-                            )}
+                            {(status === 'REJECTED' || status === 'CANCELLED') &&
+                              rejectReason && (
+                                <p className="mt-1 text-xs font-medium text-error">
+                                  Reason: {rejectReason}
+                                </p>
+                              )}
                           </div>
                           <div className="flex items-center gap-4">
-                            <span className="text-lg font-bold text-primary">
-                              ${total}
-                            </span>
+                            <span className="text-lg font-bold text-primary">${total}</span>
                             <Link
-                              to={isStaff ? '/admin' : '/my-bookings'}
+                              to={isStaff ? consolePath : '/my-bookings'}
                               className="btn btn-ghost btn-xs gap-1 border border-base-300"
                             >
                               Manage <ArrowRight className="h-3 w-3" />
@@ -530,12 +591,12 @@ const Profile = () => {
                     })}
                   </div>
 
-                  {/* Pagination Controls */}
                   {totalPages > 1 && (
                     <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-base-300 pt-4">
                       <p className="text-xs text-base-content/65">
                         Page <span className="font-semibold">{currentPage}</span> of{' '}
-                        <span className="font-semibold">{totalPages}</span> ({filteredBookings.length} bookings)
+                        <span className="font-semibold">{totalPages}</span> (
+                        {filteredBookings.length} bookings)
                       </p>
                       <div className="join">
                         <button
@@ -546,18 +607,20 @@ const Profile = () => {
                         >
                           Prev
                         </button>
-                        {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((page) => (
-                          <button
-                            key={page}
-                            type="button"
-                            onClick={() => setCurrentPage(page)}
-                            className={`join-item btn btn-xs sm:btn-sm ${
-                              currentPage === page ? 'btn-primary' : 'btn-outline'
-                            }`}
-                          >
-                            {page}
-                          </button>
-                        ))}
+                        {Array.from({ length: totalPages }, (_, idx) => idx + 1).map(
+                          (page) => (
+                            <button
+                              key={page}
+                              type="button"
+                              onClick={() => setCurrentPage(page)}
+                              className={`join-item btn btn-xs sm:btn-sm ${
+                                currentPage === page ? 'btn-primary' : 'btn-outline'
+                              }`}
+                            >
+                              {page}
+                            </button>
+                          )
+                        )}
                         <button
                           type="button"
                           disabled={currentPage === totalPages}
@@ -582,9 +645,10 @@ const Profile = () => {
                   </Link>
                 </div>
               ) : (
-                wishlist.map((stay) => {
-                  const stayId = stay?.id || stay?._id;
-                  const price = Number(stay?.price ?? stay?.pricePerNight ?? stay?.basePrice ?? 0);
+                wishlist.map((stay, idx) => {
+                  const stayId = String(stay?.id || stay?._id || `stay-${idx}`);
+                  const price =
+                    Number(stay?.price ?? stay?.pricePerNight ?? stay?.basePrice ?? 0) || 0;
                   return (
                     <div
                       key={stayId}
@@ -602,7 +666,9 @@ const Profile = () => {
                           <h3 className="font-semibold">{stay?.title}</h3>
                           <p className="text-xs text-base-content/65">
                             {stay?.location} •{' '}
-                            <span className="font-semibold text-primary">${price}/night</span>
+                            <span className="font-semibold text-primary">
+                              ${price}/night
+                            </span>
                           </p>
                         </div>
                       </div>
@@ -627,13 +693,14 @@ const Profile = () => {
           )}
         </div>
 
-        {/* Floating Toast */}
         {toast && (
           <div className="toast toast-top toast-end z-50 mt-16">
             <div
               role="alert"
               className={`alert shadow-lg ${
-                toast.type === 'success' ? 'alert-success text-white' : 'alert-error text-white'
+                toast.type === 'success'
+                  ? 'alert-success text-white'
+                  : 'alert-error text-white'
               }`}
             >
               {toast.type === 'success' ? (
