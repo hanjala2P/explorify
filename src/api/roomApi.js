@@ -63,7 +63,7 @@ export const roomApi = {
   getSingleRoom: (id) => axiosInstance.get(`/rooms/${id}`),
 
   createRoom: (data, files) => {
-    console.log('SENDING ROOM DATA:', data, 'FILES:', files);
+   
     return sendRoomRequest('post', '/rooms', data, files);
   },
 

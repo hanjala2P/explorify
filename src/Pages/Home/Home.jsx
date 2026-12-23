@@ -7,9 +7,6 @@ import {
   Calendar,
   Users,
   MapPin,
-  Wifi,
-  Coffee,
-  ShieldCheck,
   Sparkles,
   ArrowRight,
   Star,
@@ -21,19 +18,12 @@ import {
   BedDouble,
   Heart,
 } from 'lucide-react';
-import { useFeaturedStays, usePerks } from '../../hooks/useRooms';
+import { useFeaturedStays } from '../../hooks/useRooms';
 import { useWishlist } from '../../hooks/useWishlist';
 import GuestReviews from './GuestReviews';
 import AboutUs from '../../Components/Common/AboutUs';
 import FaqSection from '../../Components/Common/FaqSection';
 import ContactUs from '../../Components/Common/ContactUs';
-
-const iconMap = {
-  Wifi,
-  Coffee,
-  ShieldCheck,
-  Sparkles,
-};
 
 const FALLBACK_ROOM_IMAGE =
   'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=900&q=80';
@@ -184,8 +174,6 @@ const Home = () => {
     isLoading: staysLoading,
     isError: staysError,
   } = useFeaturedStays();
-
-  const { data: perks = [] } = usePerks();
 
   const handleToggleWishlistIcon = async (e, payload, stayId) => {
     e.preventDefault();
@@ -621,34 +609,6 @@ const Home = () => {
                 </motion.div>
               ))}
             </div>
-          </div>
-        </section>
-
-        {/* Stay Essentials / Perks */}
-        <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-            {perks.map((perk, index) => {
-              const Icon = iconMap[perk.icon] || ShieldCheck;
-              return (
-                <motion.div
-                  key={perk.id || perk.title}
-                  initial={{ opacity: 0, y: 16 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  whileHover={{ y: -4 }}
-                  viewport={{ once: true, amount: 'some' }}
-                  transition={{ duration: 0.25, delay: index * 0.06 }}
-                  className="group rounded-2xl border border-base-300 bg-base-200/40 p-6 transition duration-300 hover:border-primary/45 hover:bg-base-200/75 hover:shadow-md"
-                >
-                  <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-primary/15 text-primary transition duration-300 group-hover:scale-110 group-hover:bg-primary group-hover:text-primary-content">
-                    <Icon className="h-5 w-5" />
-                  </div>
-                  <h3 className="text-base font-semibold transition-colors group-hover:text-primary">
-                    {perk.title}
-                  </h3>
-                  <p className="mt-1.5 text-sm text-base-content/70">{perk.desc}</p>
-                </motion.div>
-              );
-            })}
           </div>
         </section>
 

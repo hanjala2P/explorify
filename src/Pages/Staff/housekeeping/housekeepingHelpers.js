@@ -1,8 +1,7 @@
 import { STORAGE_KEYS as HOTEL_STORAGE_KEYS } from "../../../utils/hotelSync";
 
 export const API_BASE =
-  import.meta?.env?.VITE_API_URL ||
-  "https://hotel-backend-lemon-nine.vercel.app/api/v1";
+ import.meta.env.VITE_API_BASE_URL ;
 
 export const ROOM_OVERRIDES_KEY =
   HOTEL_STORAGE_KEYS?.ROOM_OVERRIDES || "explorify_housekeeping_room_overrides_v1";

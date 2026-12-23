@@ -20,8 +20,8 @@ import { canGuestLeaveReview } from '../../utils/frontDeskStorage';
 import WishlistButton from '../../Components/Common/WishlistButton';
 
 const API_BASE =
-  import.meta?.env?.VITE_API_URL ||
-  'https://hotel-backend-lemon-nine.vercel.app/api/v1';
+ import.meta.env.VITE_API_BASE_URL 
+ 
 
 const FALLBACK_IMAGE =
   'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80';

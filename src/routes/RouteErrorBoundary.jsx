@@ -8,7 +8,7 @@ export default function RouteErrorBoundary() {
 
   useEffect(() => {
     if (import.meta.env.DEV && error) {
-      console.error('[RouteErrorBoundary]', error);
+    //   console.error('[RouteErrorBoundary]', error);
     }
   }, [error]);
 

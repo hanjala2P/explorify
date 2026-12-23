@@ -4,9 +4,9 @@ import { useAuth } from '../context/AuthContext';
 const STORAGE_PREFIX = 'explorify_wishlist_v1_';
 const WISHLIST_SYNC_EVENT = 'explorify:wishlist-updated';
 const API_BASE =
-  import.meta?.env?.VITE_API_BASE_URL ||
-  import.meta?.env?.VITE_API_URL ||
-  'https://hotel-backend-lemon-nine.vercel.app/api/v1';
+ import.meta.env.VITE_API_BASE_URL 
+  
+;
 
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
 

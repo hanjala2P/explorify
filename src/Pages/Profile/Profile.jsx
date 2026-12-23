@@ -16,6 +16,7 @@ import {
   Heart,
   Trash2,
   LayoutDashboard,
+  RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useBookings } from '../../hooks/useBookings';
@@ -41,6 +42,10 @@ const SPEND_COUNTED_STATUSES = new Set([
   'CHECKED_OUT',
   'COMPLETED',
 ]);
+
+const BOOKINGS_SYNC_EVENT = 'explorify:bookings-updated';
+const BOOKINGS_SYNC_STORAGE_KEY = 'explorify_bookings_sync_ts';
+const STAY_OVERRIDES_KEY = 'explorify_reception_stay_overrides_v1';
 
 const roleMetaMap = {
   admin: {
@@ -76,20 +81,113 @@ const normalizeStatus = (status) => {
   return s;
 };
 
+const readStayOverrides = () => {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(STAY_OVERRIDES_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+
+const StatSkeleton = () => (
+  <div className="space-y-2 pt-1">
+    <div className="h-8 w-20 animate-pulse rounded-lg bg-base-300/75" />
+    <div className="h-3.5 w-28 animate-pulse rounded bg-base-300/60" />
+  </div>
+);
+
 const Profile = () => {
   const { user, logout, updateProfile } = useAuth();
-  const { data: bookingsData, isLoading: bookingsLoading } = useBookings();
+  const {
+    data: bookingsData,
+    isLoading: bookingsLoading,
+    isFetching: bookingsFetching,
+    refetch: refetchBookings,
+  } = useBookings();
   const { wishlist = [], removeFromWishlist } = useWishlist();
 
+  const [stayOverrides, setStayOverrides] = useState(() => readStayOverrides());
+
+  const isBookingsPending = bookingsLoading || (!bookingsData && bookingsFetching);
+
   const bookings = useMemo(() => {
-    if (Array.isArray(bookingsData)) return bookingsData;
-    if (Array.isArray(bookingsData?.items)) return bookingsData.items;
-    if (Array.isArray(bookingsData?.bookings)) return bookingsData.bookings;
-    if (Array.isArray(bookingsData?.data)) return bookingsData.data;
-    if (Array.isArray(bookingsData?.data?.items)) return bookingsData.data.items;
-    if (Array.isArray(bookingsData?.data?.bookings)) return bookingsData.data.bookings;
-    return [];
-  }, [bookingsData]);
+    const rawList = Array.isArray(bookingsData)
+      ? bookingsData
+      : Array.isArray(bookingsData?.items)
+        ? bookingsData.items
+        : Array.isArray(bookingsData?.bookings)
+          ? bookingsData.bookings
+          : Array.isArray(bookingsData?.data)
+            ? bookingsData.data
+            : Array.isArray(bookingsData?.data?.items)
+              ? bookingsData.data.items
+              : Array.isArray(bookingsData?.data?.bookings)
+                ? bookingsData.data.bookings
+                : [];
+
+    if (!rawList.length) return [];
+
+    return rawList.map((booking) => {
+      const id = String(booking?.id ?? booking?._id ?? '').trim();
+      const override = id ? stayOverrides[id] : null;
+      if (!override?.status) return booking;
+
+      const serverStatus = normalizeStatus(booking?.status);
+      const overrideStatus = normalizeStatus(override.status);
+
+      if (serverStatus !== 'PENDING' && serverStatus !== overrideStatus) {
+        return booking;
+      }
+
+      return {
+        ...booking,
+        status: override.status,
+      };
+    });
+  }, [bookingsData, stayOverrides]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const syncBookings = (e) => {
+      if (
+        e?.type === 'storage' &&
+        e.key &&
+        e.key !== BOOKINGS_SYNC_STORAGE_KEY &&
+        e.key !== STAY_OVERRIDES_KEY
+      ) {
+        return;
+      }
+      setStayOverrides(readStayOverrides());
+      refetchBookings?.();
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        setStayOverrides(readStayOverrides());
+        refetchBookings?.();
+      }
+    };
+
+    window.addEventListener('focus', syncBookings);
+    window.addEventListener('storage', syncBookings);
+    window.addEventListener(BOOKINGS_SYNC_EVENT, syncBookings);
+    window.addEventListener('bookings:updated', syncBookings);
+    window.addEventListener('frontdesk:updated', syncBookings);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      window.removeEventListener('focus', syncBookings);
+      window.removeEventListener('storage', syncBookings);
+      window.removeEventListener(BOOKINGS_SYNC_EVENT, syncBookings);
+      window.removeEventListener('bookings:updated', syncBookings);
+      window.removeEventListener('frontdesk:updated', syncBookings);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [refetchBookings]);
 
   const userRole = String(user?.role || 'guest').toLowerCase();
   const consolePath = STAFF_CONSOLE_PATH[userRole] || '';
@@ -309,6 +407,20 @@ const Profile = () => {
               </Link>
             )}
 
+            <button
+              type="button"
+              onClick={() => {
+                setStayOverrides(readStayOverrides());
+                refetchBookings?.();
+              }}
+              className="btn btn-outline btn-sm gap-1.5 rounded-xl border-base-300 font-semibold"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${bookingsFetching ? 'animate-spin' : ''}`}
+              />
+              {bookingsFetching ? 'Syncing...' : 'Sync'}
+            </button>
+
             {!isEditing && (
               <button
                 type="button"
@@ -364,12 +476,18 @@ const Profile = () => {
               </span>
               <BookmarkCheck className="h-5 w-5 text-primary" />
             </div>
-            <p className="mt-2 text-3xl font-bold">
-              {confirmedCount > 0 ? confirmedCount : completedCount}
-            </p>
-            <p className="mt-0.5 text-xs text-base-content/65">
-              {confirmedCount} active • {completedCount} checked out
-            </p>
+            {isBookingsPending ? (
+              <StatSkeleton />
+            ) : (
+              <>
+                <p className="mt-2 text-3xl font-bold">
+                  {confirmedCount > 0 ? confirmedCount : completedCount}
+                </p>
+                <p className="mt-0.5 text-xs text-base-content/65">
+                  {confirmedCount} active • {completedCount} checked out
+                </p>
+              </>
+            )}
           </button>
 
           <Link
@@ -408,10 +526,18 @@ const Profile = () => {
               </span>
               <XCircle className="h-5 w-5 text-error" />
             </div>
-            <p className="mt-2 text-3xl font-bold">{rejectedOrCancelledBookings.length}</p>
-            <p className="mt-0.5 text-xs text-base-content/65">
-              {rejectedCount} rejected • {cancelledCount} cancelled
-            </p>
+            {isBookingsPending ? (
+              <StatSkeleton />
+            ) : (
+              <>
+                <p className="mt-2 text-3xl font-bold">
+                  {rejectedOrCancelledBookings.length}
+                </p>
+                <p className="mt-0.5 text-xs text-base-content/65">
+                  {rejectedCount} rejected • {cancelledCount} cancelled
+                </p>
+              </>
+            )}
           </button>
 
           <div className="rounded-2xl border border-base-300 bg-base-200/40 p-5">
@@ -421,10 +547,16 @@ const Profile = () => {
               </span>
               <ShieldCheck className="h-5 w-5 text-success" />
             </div>
-            <p className="mt-2 text-3xl font-bold text-primary">${totalSpent}</p>
-            <p className="mt-0.5 text-xs text-base-content/65">
-              Confirmed & checked-out stays
-            </p>
+            {isBookingsPending ? (
+              <StatSkeleton />
+            ) : (
+              <>
+                <p className="mt-2 text-3xl font-bold text-primary">${totalSpent}</p>
+                <p className="mt-0.5 text-xs text-base-content/65">
+                  Confirmed & checked-out stays
+                </p>
+              </>
+            )}
           </div>
         </div>
 
@@ -445,7 +577,9 @@ const Profile = () => {
               activeTab === 'recent' ? 'btn-primary' : 'btn-ghost text-base-content/75'
             }`}
           >
-            Recent Bookings ({bookings.length})
+            {isBookingsPending
+              ? 'Recent Bookings (Syncing...)'
+              : `Recent Bookings (${bookings.length})`}
           </button>
           {!isStaff && (
             <button
@@ -514,13 +648,33 @@ const Profile = () => {
             <div className="space-y-4">
               <div className="flex flex-wrap gap-2">
                 {[
-                  { id: 'ALL', label: `All (${bookings.length})` },
-                  { id: 'CONFIRMED', label: `Confirmed (${confirmedCount})` },
-                  { id: 'COMPLETED', label: `Checked Out (${completedCount})` },
-                  { id: 'PENDING', label: `Pending (${pendingBookings.length})` },
+                  {
+                    id: 'ALL',
+                    label: isBookingsPending ? 'All' : `All (${bookings.length})`,
+                  },
+                  {
+                    id: 'CONFIRMED',
+                    label: isBookingsPending
+                      ? 'Confirmed'
+                      : `Confirmed (${confirmedCount})`,
+                  },
+                  {
+                    id: 'COMPLETED',
+                    label: isBookingsPending
+                      ? 'Checked Out'
+                      : `Checked Out (${completedCount})`,
+                  },
+                  {
+                    id: 'PENDING',
+                    label: isBookingsPending
+                      ? 'Pending'
+                      : `Pending (${pendingBookings.length})`,
+                  },
                   {
                     id: 'REJECTED_CANCELLED',
-                    label: `Rejected / Cancelled (${rejectedOrCancelledBookings.length})`,
+                    label: isBookingsPending
+                      ? 'Rejected / Cancelled'
+                      : `Rejected / Cancelled (${rejectedOrCancelledBookings.length})`,
                   },
                 ].map((f) => (
                   <button
@@ -538,9 +692,14 @@ const Profile = () => {
                 ))}
               </div>
 
-              {bookingsLoading ? (
-                <div className="rounded-2xl border border-base-300 bg-base-200/30 p-8 text-center text-sm text-base-content/70">
-                  Loading bookings...
+              {isBookingsPending ? (
+                <div className="space-y-3">
+                  {[1, 2, 3].map((row) => (
+                    <div
+                      key={row}
+                      className="h-24 animate-pulse rounded-2xl border border-base-300 bg-base-200/50"
+                    />
+                  ))}
                 </div>
               ) : filteredBookings.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-base-300 bg-base-200/30 p-8 text-center">

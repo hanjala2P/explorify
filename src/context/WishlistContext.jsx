@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 
 const WishlistContext = createContext(null);
 const STORAGE_KEY = "explorify_wishlist";
-const API_BASE = import.meta?.env?.VITE_API_URL || "https://hotel-backend-lemon-nine.vercel.app/api/v1";
+const API_BASE =import.meta.env.VITE_API_BASE_URL ;
 
 function readLocal() {
   try {

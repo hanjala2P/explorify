@@ -14,8 +14,7 @@ const TASK_QUERY_KEY = ["staff-tasks"];
 const STAFF_USERS_QUERY_KEY = ["manager-staff-users"];
 
 const API_BASE =
-  import.meta?.env?.VITE_API_URL ||
-  "https://hotel-backend-lemon-nine.vercel.app/api/v1";
+ import.meta.env.VITE_API_BASE_URL 
 
 const getAuthHeaders = () => {
   const token =

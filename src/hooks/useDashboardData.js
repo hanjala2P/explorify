@@ -3,11 +3,23 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { bookingApi } from "../api/bookingApi";
 
 const API_BASE =
-  import.meta?.env?.VITE_API_URL ||
-  "https://hotel-backend-lemon-nine.vercel.app/api/v1";
+ import.meta.env.VITE_API_BASE_URL;
 
 const DASHBOARD_STALE_TIME = 1000 * 60 * 5;
 const DASHBOARD_GC_TIME = 1000 * 60 * 15;
+
+const BOOKINGS_SYNC_EVENT = "explorify:bookings-updated";
+const BOOKINGS_SYNC_STORAGE_KEY = "explorify_bookings_sync_ts";
+
+const broadcastBookingsUpdate = () => {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(BOOKINGS_SYNC_EVENT));
+  try {
+    localStorage.setItem(BOOKINGS_SYNC_STORAGE_KEY, String(Date.now()));
+  } catch {
+    // Ignore storage errors
+  }
+};
 
 export const getEntityId = (item) => item?.id ?? item?._id ?? "";
 
@@ -157,9 +169,13 @@ export function useDashboardData({ activeNav, bookingsCountProp = 0, showToast }
     try {
       await bookingApi.updateBookingStatus(id, { status: "CONFIRMED" });
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["bookings"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["bookings"],
+          refetchType: "all",
+        }),
         bookingsQuery.refetch(),
       ]);
+      broadcastBookingsUpdate();
       showToast?.("success", "Booking request approved");
     } catch (err) {
       showToast?.("error", err?.message || "Could not approve booking");
@@ -176,9 +192,13 @@ export function useDashboardData({ activeNav, bookingsCountProp = 0, showToast }
         ...(reason ? { reason } : {}),
       });
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["bookings"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["bookings"],
+          refetchType: "all",
+        }),
         bookingsQuery.refetch(),
       ]);
+      broadcastBookingsUpdate();
       showToast?.("success", "Booking request rejected");
     } catch (err) {
       showToast?.("error", err?.message || "Could not reject booking");
