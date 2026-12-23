@@ -1,17 +1,39 @@
-# React + Vite
+# Explorify — Hotel & Front-Desk Management Platform
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Explorify is a React + Vite web application for managing user profiles, stays/rooms, wishlists, authentication, and front-desk earnings.
 
-Currently, two official plugins are available:
+- **Live Demo:** https://explorify-64b2e.web.app
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Features
 
-## React Compiler
+- **Authentication & Session Management:** Email/password login, OTP verification, Google Sign-In (Firebase), and automatic token refresh queue via a unified Axios client.
+- **Profile & Avatar Updates:** Profile editing with client-side image validation (`JPG`, `PNG`, `WebP`, max 2MB), preview/reset support, optimistic UI sync, and detailed backend validation error formatting.
+- **Rooms & Stays (React Query):** Cached queries and mutations for rooms, featured stays, room details, destinations, perks, and reviews.
+- **Wishlist Sync:** LocalStorage-backed optimistic wishlist with backend synchronization.
+- **Front-Desk Earnings (`EarningsTab`):** Summary cards for hand cash, walk-in assignments, confirmed bookings, and combined totals, plus a paginated **Hand Cash Ledger** with serial numbers (`#`) and formatted dates.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Tech Stack
 
-## Expanding the ESLint configuration
+- **Frontend:** React, Vite, Tailwind CSS / DaisyUI, Lucide Icons
+- **Server State & Data Fetching:** TanStack Query, Axios, Fetch API
+- **Auth:** Firebase Authentication + JWT (`accessToken` / `refreshToken`)
+- **Hosting:** Firebase Hosting
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
-"# explorify" 
+## Project Structure (Key Modules)
+
+- `src/api/axiosInstance.js` — Single Axios instance with `baseURL`, auth headers, `FormData` handling, and `401` refresh queue.
+- `src/api/axiosClient.js` — Unified re-export/alias pointing to `axiosInstance`.
+- `src/api/authApi.js` — Authentication endpoints.
+- `src/api/userApi.js` — User listing, profile updates, multipart avatar upload fallbacks, and role updates.
+- `src/context/AuthContext.jsx` — Auth state, session lifecycle, and profile update sync.
+- `src/context/WishlistContext.jsx` — Optimistic wishlist state and API sync.
+- `src/components/ProfileEditForm.jsx` — Profile edit form with file validation and error extraction.
+- `src/hooks/useRooms.js` — React Query hooks for rooms, stays, reviews, destinations, and perks.
+- `src/components/frontdesk/EarningsTab.jsx` — Revenue summary and paginated Hand Cash Ledger.
+
+## Environment Variables
+
+Create a `.env` file in the project root and configure:
+
+```env
+VITE_API_BASE_URL=http://localhost:5000/api/v1
