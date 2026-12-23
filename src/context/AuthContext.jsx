@@ -16,10 +16,10 @@ const GOOGLE_PHOTO_KEY = 'googlePhotoURL';
 const ACCESS_TOKEN_KEY = 'accessToken';
 const REFRESH_TOKEN_KEY = 'refreshToken';
 
-const extractPayload = (res) => res?.data?.data ?? res?.data ?? {};
+const extractPayload = (res) => res?.data?.data ?? res?.data ?? res ?? {};
 
 const getErrorMessage = (err, fallback = 'Something went wrong. Please try again.') => {
-  const data = err?.response?.data;
+  const data = err?.response?.data ?? err?.data;
   const fieldErrors = Array.isArray(data?.errorSources)
     ? data.errorSources
         .map((item) => item?.message || item?.path)

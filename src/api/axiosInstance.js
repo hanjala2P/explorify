@@ -1,10 +1,29 @@
 import axios from 'axios';
 
+const API_BASE_URL = String(import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+
 const axiosInstance = axios.create({
-  baseURL:
-    import.meta.env.VITE_API_BASE_URL ,
+  baseURL: API_BASE_URL,
+  timeout: 15000,
   withCredentials: true,
+  headers: {
+    'Content-Type': 'application/json',
+  },
 });
+
+const getAccessToken = () => {
+  if (typeof window === 'undefined') return '';
+  try {
+    return (
+      localStorage.getItem('accessToken') ||
+      localStorage.getItem('token') ||
+      sessionStorage.getItem('accessToken') ||
+      ''
+    );
+  } catch {
+    return '';
+  }
+};
 
 let isRefreshing = false;
 let failedQueue = [];
@@ -22,12 +41,15 @@ const processQueue = (error, token = null) => {
 
 axiosInstance.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('accessToken');
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
+    const token = getAccessToken();
+    if (token && !config.headers?.Authorization) {
+      config.headers = {
+        ...config.headers,
+        Authorization: `Bearer ${token}`,
+      };
     }
 
-    if (config.data instanceof FormData) {
+    if (config.data instanceof FormData && config.headers) {
       delete config.headers['Content-Type'];
       delete config.headers['content-type'];
       if (config.headers.common) {
@@ -58,7 +80,10 @@ axiosInstance.interceptors.response.use(
         return new Promise((resolve, reject) => {
           failedQueue.push({ resolve, reject });
         }).then((newToken) => {
-          originalRequest.headers.Authorization = `Bearer ${newToken}`;
+          originalRequest.headers = {
+            ...originalRequest.headers,
+            Authorization: `Bearer ${newToken}`,
+          };
           return axiosInstance(originalRequest);
         });
       }
@@ -83,13 +108,18 @@ axiosInstance.interceptors.response.use(
         localStorage.setItem('accessToken', newAccessToken);
         processQueue(null, newAccessToken);
 
-        originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+        originalRequest.headers = {
+          ...originalRequest.headers,
+          Authorization: `Bearer ${newAccessToken}`,
+        };
         return axiosInstance(originalRequest);
       } catch (refreshError) {
         processQueue(refreshError, null);
         localStorage.removeItem('accessToken');
         localStorage.removeItem('refreshToken');
-        window.dispatchEvent(new Event('auth:logout'));
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('auth:logout'));
+        }
         return Promise.reject(refreshError);
       } finally {
         isRefreshing = false;

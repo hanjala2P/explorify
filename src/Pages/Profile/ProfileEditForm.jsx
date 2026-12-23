@@ -12,13 +12,69 @@ import {
 } from 'lucide-react';
 
 const MAX_IMAGE_SIZE_MB = 2;
+const MAX_IMAGE_SIZE_BYTES = MAX_IMAGE_SIZE_MB * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const ALLOWED_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 
 const toDateInputValue = (value) => {
   if (!value) return '';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
   return date.toISOString().split('T')[0];
+};
+
+const hasAllowedExtension = (fileName = '') => {
+  const lower = String(fileName).toLowerCase();
+  return Array.from(ALLOWED_IMAGE_EXTENSIONS).some((ext) => lower.endsWith(ext));
+};
+
+const validateImageFile = (file) => {
+  if (!file || file.size <= 0) {
+    return 'Selected image file is empty or unreadable.';
+  }
+  const mimeOk = ALLOWED_IMAGE_TYPES.has(file.type);
+  const extOk = hasAllowedExtension(file.name);
+  if (!mimeOk && !extOk) {
+    return 'Please select a valid image file (JPG, PNG, or WebP).';
+  }
+  if (file.size > MAX_IMAGE_SIZE_BYTES) {
+    return `Image size must be under ${MAX_IMAGE_SIZE_MB}MB.`;
+  }
+  return '';
+};
+
+const extractErrorMessage = (err) => {
+  const data = err?.response?.data ?? err?.data;
+  if (typeof data === 'string' && data.trim()) return data.trim();
+
+  const sources = Array.isArray(data?.errorSources)
+    ? data.errorSources
+    : Array.isArray(data?.errors)
+      ? data.errors
+      : [];
+
+  if (sources.length > 0) {
+    const details = sources
+      .map((item) => {
+        if (typeof item === 'string') return item;
+        const path = item?.path || item?.field || '';
+        const msg = item?.message || item?.msg || '';
+        return path && msg ? `${path}: ${msg}` : msg || path;
+      })
+      .filter(Boolean)
+      .join(', ');
+
+    if (details) {
+      return data?.message ? `${data.message} (${details})` : details;
+    }
+  }
+
+  return (
+    data?.message ||
+    data?.error ||
+    err?.message ||
+    'Failed to update profile. Please try again.'
+  );
 };
 
 const ProfileEditForm = ({
@@ -79,22 +135,29 @@ const ProfileEditForm = ({
     return () => revokeBlobUrl();
   }, []);
 
+  const clearSelectedImage = () => {
+    setAvatarFile(null);
+    revokeBlobUrl();
+    setPreviewUrl(currentAvatar || '');
+    setAvatarFailed(false);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+    onError?.('');
+  };
+
   const handleImageChange = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    onError?.('');
-    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
-      onError?.('Please select a valid image file (JPG, PNG, or WebP).');
-      e.target.value = '';
-      return;
-    }
-    if (file.size > MAX_IMAGE_SIZE_MB * 1024 * 1024) {
-      onError?.(`Image size must be under ${MAX_IMAGE_SIZE_MB}MB.`);
+    const validationError = validateImageFile(file);
+    if (validationError) {
+      onError?.(validationError);
       e.target.value = '';
       return;
     }
 
+    onError?.('');
     const nextBlobUrl = URL.createObjectURL(file);
     revokeBlobUrl();
     blobUrlRef.current = nextBlobUrl;
@@ -112,6 +175,14 @@ const ProfileEditForm = ({
     if (trimmedName.length < 2) {
       onError?.('Full name must be at least 2 characters.');
       return;
+    }
+
+    if (avatarFile) {
+      const fileError = validateImageFile(avatarFile);
+      if (fileError) {
+        onError?.(fileError);
+        return;
+      }
     }
 
     const payload = {
@@ -134,9 +205,14 @@ const ProfileEditForm = ({
     setSaving(true);
     onError?.('');
     try {
-      await onSave(payload, avatarFile);
-    } catch {
-      onError?.('Failed to update profile. Please try again.');
+      await onSave(payload, avatarFile || null);
+      setAvatarFile(null);
+      revokeBlobUrl();
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    } catch (err) {
+      onError?.(extractErrorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -168,7 +244,7 @@ const ProfileEditForm = ({
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/jpeg,image/png,image/webp"
+            accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
             onChange={handleImageChange}
             className="hidden"
           />
@@ -183,7 +259,17 @@ const ProfileEditForm = ({
               Upload Image
             </button>
             {avatarFile && (
-              <span className="text-xs text-base-content/65">{avatarFile.name}</span>
+              <>
+                <span className="text-xs text-base-content/65">{avatarFile.name}</span>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={clearSelectedImage}
+                  className="btn btn-ghost btn-xs text-error"
+                >
+                  Remove
+                </button>
+              </>
             )}
           </div>
         </div>

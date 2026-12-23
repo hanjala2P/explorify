@@ -92,6 +92,30 @@ const readStayOverrides = () => {
   }
 };
 
+const extractApiErrorMessage = (err, fallback) => {
+  const data = err?.response?.data ?? err?.data;
+  if (typeof data === 'string' && data.trim()) return data.trim();
+  if (Array.isArray(data?.errors) && data.errors.length > 0) {
+    return data.errors
+      .map((item) => item?.message || item?.msg || String(item))
+      .filter(Boolean)
+      .join(', ');
+  }
+  const message =
+    data?.message ||
+    data?.error ||
+    err?.message ||
+    fallback;
+  const status = err?.response?.status ?? err?.status;
+  if (status === 413) {
+    return 'Profile photo is too large for the server (max upload limit exceeded).';
+  }
+  if (status === 415) {
+    return 'Unsupported image format. Please upload JPG, PNG, or WebP.';
+  }
+  return message;
+};
+
 const StatSkeleton = () => (
   <div className="space-y-2 pt-1">
     <div className="h-8 w-20 animate-pulse rounded-lg bg-base-300/75" />
@@ -227,7 +251,7 @@ const Profile = () => {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 3500);
+    const timer = setTimeout(() => setToast(null), 4500);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -302,22 +326,30 @@ const Profile = () => {
   }, [filteredBookings, currentPage]);
 
   const handleFormError = (message) => {
-    const safeMsg = message || 'Unable to save profile changes.';
+    const safeMsg = String(message || '').trim();
     setErrorMsg(safeMsg);
-    showToast('error', safeMsg);
+    if (safeMsg) {
+      showToast('error', safeMsg);
+    }
   };
 
   const handleSaveProfile = async (payload, avatarFile) => {
     try {
-      await updateProfile(payload, avatarFile);
+      const updated = await updateProfile(payload, avatarFile);
       setIsEditing(false);
       setErrorMsg('');
       setSuccessMsg('Profile updated successfully.');
       showToast('success', 'Profile updated successfully.');
-    } catch {
-      const msg = 'Failed to update profile. Please try again.';
+      return updated;
+    } catch (err) {
+      const msg = extractApiErrorMessage(
+        err,
+        'Failed to update profile. Please try again.'
+      );
+      setSuccessMsg('');
       setErrorMsg(msg);
       showToast('error', msg);
+      throw err instanceof Error ? err : new Error(msg);
     }
   };
 

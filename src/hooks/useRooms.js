@@ -40,7 +40,7 @@ const getPositiveNumber = (...candidates) => {
 };
 
 const normalizeRoom = (item) => {
-  const id = item?._id || item?.id;
+  const id = item?._id || item?.id || '';
   const images = Array.isArray(item?.images)
     ? item.images
         .map((img) => (typeof img === 'string' ? img : img?.url))
@@ -56,7 +56,7 @@ const normalizeRoom = (item) => {
     item?.pricePerNight,
     item?.basePrice,
     item?.category?.basePrice,
-    item?.roomCategory?.basePrice,
+    item?.roomCategory?.basePrice
   );
 
   const location =
@@ -70,7 +70,11 @@ const normalizeRoom = (item) => {
     ...item,
     id,
     _id: id,
-    title: item?.title || item?.name || `Room #${item?.roomNumber || ''}`.trim() || 'Untitled Room',
+    title:
+      item?.title ||
+      item?.name ||
+      `Room #${item?.roomNumber || ''}`.trim() ||
+      'Untitled Room',
     location,
     price,
     pricePerNight: price,
@@ -86,34 +90,30 @@ const invalidateRoomQueries = (queryClient, id) => {
   queryClient.invalidateQueries({ queryKey: FEATURED_STAYS_KEY });
   if (id) {
     queryClient.invalidateQueries({ queryKey: ['stay', id] });
+    queryClient.invalidateQueries({ queryKey: ['reviews', id] });
   }
+};
+
+const fetchRoomsPage = async (params) => {
+  const res = await roomApi.getAllRooms(params);
+  const data = extractList(res).map(normalizeRoom);
+  return {
+    data,
+    meta: extractMeta(res, data.length, params),
+  };
 };
 
 export const useRooms = (params) =>
   useQuery({
     queryKey: [...ROOMS_QUERY_KEY, params || {}],
-    queryFn: async () => {
-      const res = await roomApi.getAllRooms(params);
-      const data = extractList(res).map(normalizeRoom);
-      return {
-        data,
-        meta: extractMeta(res, data.length, params),
-      };
-    },
+    queryFn: () => fetchRoomsPage(params),
     staleTime: 1000 * 60 * 2,
   });
 
 export const useStays = (params) =>
   useQuery({
     queryKey: [...STAYS_QUERY_KEY, params || {}],
-    queryFn: async () => {
-      const res = await roomApi.getAllRooms(params);
-      const data = extractList(res).map(normalizeRoom);
-      return {
-        data,
-        meta: extractMeta(res, data.length, params),
-      };
-    },
+    queryFn: () => fetchRoomsPage(params),
     staleTime: 1000 * 60 * 2,
     placeholderData: (prev) => prev,
   });
@@ -165,8 +165,8 @@ export const useUpdateRoom = () => {
       const res = await roomApi.updateRoom(id, data, files);
       return normalizeRoom(res?.data?.data ?? res?.data ?? {});
     },
-    onSuccess: (_, variables) => {
-      invalidateRoomQueries(queryClient, variables?.id);
+    onSuccess: (updated, variables) => {
+      invalidateRoomQueries(queryClient, updated?.id || variables?.id);
     },
   });
 };
@@ -208,7 +208,8 @@ export const useRoomReviews = (roomId) =>
   useQuery({
     queryKey: ['reviews', roomId],
     queryFn: async () => {
-      const res = await axiosClient.get(`/rooms/${roomId}/reviews`);
+      const safeId = encodeURIComponent(String(roomId));
+      const res = await axiosClient.get(`/rooms/${safeId}/reviews`);
       return extractList(res, ['reviews', 'items', 'data']);
     },
     enabled: Boolean(roomId),
